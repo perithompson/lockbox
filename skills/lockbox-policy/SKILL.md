@@ -65,6 +65,7 @@ For an MCP server in Claude Code, point the entry at `lockbox run --kind mcp-std
 
 ## Gotchas
 
+- To see what lockbox allowed or refused, run `lockbox log --denied` (names only; `--project`, `--server`, `--secret`, `--since 24h` narrow it).
 - Policy changes need `lockbox reload`; the Broker reads the file only at start and on reload.
 - Executables are resolved paths: a Homebrew `Cellar/<name>/<version>` path changes on upgrade and launches are denied until the policy is updated.
 - `"args": []` is rejected; use a non-empty prefix or `"any"`.

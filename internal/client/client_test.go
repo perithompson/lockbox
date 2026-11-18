@@ -288,10 +288,14 @@ func TestExplainDeniedOutsideProject(t *testing.T) {
 type countProv struct {
 	vals  map[string]string
 	calls int
+	err   error
 }
 
 func (c *countProv) Get(_ context.Context, _ provider.Account, ref string) ([]byte, error) {
 	c.calls++
+	if c.err != nil {
+		return nil, c.err
+	}
 	return []byte(c.vals[ref]), nil
 }
 

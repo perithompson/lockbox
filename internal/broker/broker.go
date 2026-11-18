@@ -15,10 +15,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/perithompson/lockbox/internal/audit"
 	"github.com/perithompson/lockbox/internal/cache"
 	"github.com/perithompson/lockbox/internal/ident"
 	"github.com/perithompson/lockbox/internal/peer"
 	"github.com/perithompson/lockbox/internal/policy"
+	"github.com/perithompson/lockbox/internal/procinfo"
 	"github.com/perithompson/lockbox/internal/provider"
 	"github.com/perithompson/lockbox/internal/wire"
 )
@@ -66,6 +68,11 @@ type Server struct {
 	Approver func(summary string) (bool, error)
 	// OnApplied runs after a reload is applied (approved, or not widening).
 	OnApplied func(*policy.Policy)
+	// Audit records decisions (nil: no audit log). A launch whose "allowed"
+	// event cannot be written is refused: secrets are never released unrecorded.
+	Audit *audit.Logger
+	// ChainFn overrides how the caller's parent chain is read (tests).
+	ChainFn   func(pid int) []audit.Proc
 	Providers provider.Registry // nil: no providers implemented yet
 	Log       io.Writer
 	Cache     *cache.Cache // nil: created on first use
@@ -77,6 +84,31 @@ type Server struct {
 	polOnce  sync.Once
 	pol      atomic.Pointer[policy.Policy]
 	reloadMu sync.Mutex // one reload (and approval prompt) at a time
+}
+
+// auditCtx carries what the audit events of one launch share.
+type auditCtx struct {
+	pid                int
+	chain              []audit.Proc
+	label, server, exe string
+	secrets            []string
+}
+
+func (s *Server) chain(pid int) []audit.Proc {
+	if s.ChainFn != nil {
+		return s.ChainFn(pid)
+	}
+	return procinfo.Chain(pid, 6)
+}
+
+// auditLog records a non-launch event; a failure is reported, not fatal.
+func (s *Server) auditLog(e audit.Event) {
+	if s.Audit == nil {
+		return
+	}
+	if err := s.Audit.Log(e); err != nil {
+		s.logf("audit write failed: %v", err)
+	}
 }
 
 // pcur returns the current policy snapshot. Handlers take it once so a
@@ -207,6 +239,9 @@ func (s *Server) handle(c *net.UnixConn) {
 	case "lock":
 		s.cache().Wipe()
 		s.logf("lock pid=%d cache wiped", pid)
+		if s.Audit != nil {
+			s.auditLog(audit.Event{Event: "lock", PID: pid, Chain: s.chain(pid)})
+		}
 		resp = Response{V: 1, OK: true}
 	default:
 		resp = Response{V: 1, Code: "unavailable", Reason: "unsupported request", NextStep: "upgrade lockbox"}
@@ -258,6 +293,34 @@ func (s *Server) caller(pid int, pol *policy.Policy) (policy.Caller, Response, b
 }
 
 func (s *Server) launch(pid int, req Request) Response {
+	a := &auditCtx{pid: pid, exe: req.Exe}
+	if s.Audit != nil {
+		a.chain = s.chain(pid)
+	}
+	resp := s.launchInner(pid, req, a)
+	if s.Audit == nil {
+		return resp
+	}
+	ev := audit.Event{Event: "launch", PID: pid, Chain: a.chain, Exe: a.exe, Project: a.label, Server: a.server}
+	switch {
+	case resp.OK:
+		ev.Outcome, ev.Secrets = "allowed", a.secrets
+	case resp.Code == "denied":
+		ev.Outcome, ev.Reason = "denied", resp.Reason
+	default:
+		ev.Outcome, ev.Reason = "failed", resp.Reason
+	}
+	if err := s.Audit.Log(ev); err != nil {
+		s.logf("audit write failed: %v", err)
+		if resp.OK {
+			return Response{V: 1, Code: "unavailable", Reason: "the audit log is unavailable, so secrets were not released",
+				NextStep: "ask the user to check the audit log, then retry once"}
+		}
+	}
+	return resp
+}
+
+func (s *Server) launchInner(pid int, req Request, a *auditCtx) Response {
 	pol := s.pcur()
 	if pol == nil {
 		return Response{V: 1, Code: "unavailable", Reason: "broker has no policy loaded", NextStep: "ask the user to start the broker with a policy"}
@@ -267,6 +330,7 @@ func (s *Server) launch(pid int, req Request) Response {
 		s.logf("launch pid=%d denied: %s", pid, deny.Reason)
 		return deny
 	}
+	a.label = caller.Label()
 	if req.Exe == "" {
 		return denied("no executable given")
 	}
@@ -284,6 +348,7 @@ func (s *Server) launch(pid int, req Request) Response {
 		}
 	}
 	kind := pol.Servers[matches[0]].Kind
+	a.server = matches[0]
 	if grant == nil {
 		r := denied(fmt.Sprintf("%s has no grant for server %s", caller.Label(), matches[0]))
 		r.Kind, r.Server = kind, matches[0]
@@ -298,6 +363,7 @@ func (s *Server) launch(pid int, req Request) Response {
 	}
 	def := pol.Servers[name]
 	kind = def.Kind
+	a.server = name
 	vars := make([]string, 0, len(grant.Env))
 	for v := range grant.Env {
 		vars = append(vars, v)
@@ -312,7 +378,8 @@ func (s *Server) launch(pid int, req Request) Response {
 			s.logf("launch pid=%d caller=%q server=%s secret=%s denied: %s", pid, caller.Label(), name, secName, d.Reason)
 			return r
 		}
-		val, err := s.fetch(pol, secName)
+		a.secrets = append(a.secrets, secName)
+		val, err := s.fetch(pol, secName, a)
 		if err != nil {
 			// all-or-nothing: never start the real server without its secrets
 			s.logf("launch pid=%d caller=%q server=%s secret=%s provider failure", pid, caller.Label(), name, secName)
@@ -326,22 +393,29 @@ func (s *Server) launch(pid int, req Request) Response {
 	return Response{V: 1, OK: true, Project: caller.Label(), Server: name, Kind: kind, Env: env, Inherit: def.Inherit}
 }
 
-func (s *Server) fetch(pol *policy.Policy, secName string) (string, error) {
+func (s *Server) fetch(pol *policy.Policy, secName string, a *auditCtx) (string, error) {
+	sec := pol.Secrets[secName]
+	ev := func(event, outcome, reason string) {
+		s.auditLog(audit.Event{Event: event, Outcome: outcome, Reason: reason, PID: a.pid, Project: a.label,
+			Server: a.server, Secret: secName, Provider: sec.Provider, Account: sec.Account})
+	}
 	c := s.cache()
 	if v, ok := c.Get(secName); ok {
 		s.logf("fetch secret=%s cache=hit", secName)
+		ev("fetch", "hit", "")
 		return v, nil
 	}
 	s.fetchMu.Lock()
 	defer s.fetchMu.Unlock()
 	if v, ok := c.Get(secName); ok { // filled while we waited
+		ev("fetch", "hit", "")
 		return v, nil
 	}
-	sec := pol.Secrets[secName]
 	acc := pol.Accounts[sec.Account]
 	prov, ok := s.Providers[sec.Provider]
 	if !ok {
 		s.logf("fetch secret=%s provider=%s unavailable", secName, sec.Provider)
+		ev("provider_failure", "failed", "provider not available")
 		return "", fmt.Errorf("provider %s is not available", sec.Provider)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -349,10 +423,12 @@ func (s *Server) fetch(pol *policy.Policy, secName string) (string, error) {
 	b, err := prov.Get(ctx, provider.Account{Alias: sec.Account, Kind: acc.Kind, ID: acc.ID}, sec.Ref)
 	if err != nil {
 		s.logf("fetch secret=%s provider=%s account=%s failed: %v", secName, sec.Provider, sec.Account, err)
+		ev("provider_failure", "failed", "provider error") // never the error text: it could name items
 		return "", err
 	}
 	c.Put(secName, b, pol.TTLFor(secName))
 	s.logf("fetch secret=%s provider=%s account=%s cache=miss", secName, sec.Provider, sec.Account)
+	ev("fetch", "miss", "")
 	return string(b), nil
 }
 

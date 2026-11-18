@@ -156,3 +156,18 @@ Limitation, stated plainly: the record is a file in the user's own directory. A 
 Also fixed while testing this: the terminal check treated any character device (including `/dev/null`) as a terminal, so an unattended Broker would have waited out the 2-minute prompt; it now uses a real TTY check (`ioctl`), so a Broker without a terminal refuses at once. Verified under a pseudo-terminal: first-run prompt with `y`, and a widened file with `n`.
 
 Note for the user's own setup: the first `unlock` with this build has no record, so it will show the whole current policy once and ask for approval.
+
+## Audit log (implemented)
+`~/.lockbox/audit.log` (`unlock --audit FILE`, `log --audit FILE`): JSONL, one event per line, directory `0700`, file `0600` (opened with `O_NOFOLLOW`, a loose mode is refused), rotated at 10 MiB keeping 5 files (`audit.log.1` to `.5`). The `Event` type has no field for a secret value, a secret reference or a server's arguments, so none can be written; error text from providers is never logged (`reason` is a fixed "provider error"). No hash-chaining (v1).
+- **Events:** `broker_start`, `broker_stop`, `policy_approval` (start-up gate: approved or declined), `lock`, `reload` (applied, declined or invalid, with old and new policy hash and widened/narrowed counts), `launch` (allowed with the secret names, denied or failed, each with a reason), `fetch` (cache hit or miss, with provider and account alias) and `provider_failure`.
+- **Fields:** schema version, UTC timestamp, project (or `folder <path>`), server name, the executable as presented to the Broker, the caller's PID and a **parent chain** of up to six processes (pid and executable name from one `ps` call; best effort, never arguments), secret name, provider, account alias, policy hashes.
+- **Fail closed:** `unlock` will not start without an openable audit log, and a launch whose `allowed` event cannot be written is refused with `unavailable` and releases nothing. Other events (fetch, lock, reload) log a warning on failure instead.
+- **`lockbox log`** reads the files directly (no Broker needed): `--project`, `--server`, `--secret` (also matches a launch's secret list), `--since` (a duration such as `24h`, or an RFC 3339 time), `--denied` (denials and declined approvals), and `--json`. Text output is escaped, because the file is plain text a process could edit. Malformed lines are skipped and counted.
+- **Not logged:** `identify`/`explain` requests, and a child's exit (the client spawns the child, so the Broker does not see it; the broker-spawn proposal would add that).
+
+Limits: the log is a file in the user's own directory, so a process running as the user can truncate or edit it (no tamper-evidence in v1). The `exe` field is what the client presented and is matched against policy; it is not independently verified.
+
+New open questions:
+19. **Audit failure policy.** Refusing launches when the log cannot be written is the safe default but turns a full disk into an outage. Alternatives: a bounded in-memory buffer, or refuse only after N failures.
+20. **Parent chain via `ps`** costs one short process spawn per launch and names are from `comm` (no arguments). A native `proc_pidinfo`/`/proc` reader would be cheaper but needs cgo on macOS.
+21. **Tamper-evidence:** hash-chaining, or shipping events somewhere the user's own processes cannot rewrite.

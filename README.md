@@ -62,6 +62,7 @@ Write `~/.config/lockbox/policy.json` (strict JSON; unknown or duplicate keys ar
 lockbox policy check            # validate without starting anything
 lockbox unlock                  # start the broker in this terminal; approve the policy
 lockbox explain                 # in a project: what it is granted (names only)
+lockbox log --denied            # what was refused, and why (audit log)
 lockbox run -- sh -c 'curl -H "Authorization: Bearer $API_TOKEN" https://api.example.com/x'
 ```
 
@@ -92,7 +93,7 @@ Lockbox is a **guardrail, not a boundary against malware running as you** ([ADR 
 
 ## Status
 
-Early and in daily use by its author. Working: policy, `unlock`/`lock`/`reload`/`run`/`explain`, 1Password provider (desktop app), TTL cache, exact-folder and project grants, approved-policy record, MCP stub. Planned: Keychain, environment-capture and command providers, audit log, `doctor`, request queue, release packaging. See [docs/design.md](docs/design.md) for status and open questions.
+Early and in daily use by its author. Working: policy, `unlock`/`lock`/`reload`/`run`/`explain`, 1Password provider (desktop app), TTL cache, exact-folder and project grants, approved-policy record, MCP stub, audit log with `lockbox log`. Planned: Keychain, environment-capture and command providers, `doctor`, request queue, release packaging. See [docs/design.md](docs/design.md) for status and open questions.
 
 ## Docs
 

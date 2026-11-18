@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/perithompson/lockbox/internal/audit"
 	"github.com/perithompson/lockbox/internal/policy"
 )
 
@@ -27,6 +28,13 @@ func (s *Server) reload(pid int) Response {
 	}
 	s.reloadMu.Lock() // one reload and one approval prompt at a time
 	defer s.reloadMu.Unlock()
+	rev := func(outcome, reason, oldH, newH string, w, n int) {
+		if s.Audit == nil {
+			return
+		}
+		s.auditLog(audit.Event{Event: "reload", Outcome: outcome, Reason: reason, PID: pid, Chain: s.chain(pid),
+			OldHash: oldH, PolicyHash: newH, Widened: w, Narrowed: n})
+	}
 	old := s.pcur()
 	if old == nil {
 		return Response{V: 1, Code: "unavailable", Reason: "broker has no policy loaded", NextStep: "restart the broker with unlock"}
@@ -34,6 +42,7 @@ func (s *Server) reload(pid int) Response {
 	next, err := policy.Load(s.PolicyPath)
 	if err != nil {
 		s.logf("reload pid=%d refused: policy invalid; old policy %s kept", pid, old.Hash)
+		rev("invalid", "policy file invalid; previous policy kept", old.Hash, "", 0, 0)
 		return Response{V: 1, Code: "invalid_policy", Reason: policy.SafeText(strings.ReplaceAll(err.Error(), "\n", " ")), NextStep: "fix the policy file and run reload again; the previous policy is still active"}
 	}
 	ch := policy.Diff(old, next)
@@ -43,6 +52,7 @@ func (s *Server) reload(pid int) Response {
 		s.apply(old, next)
 		res.Applied = true
 		s.logf("reload pid=%d hash=%s->%s no access changes", pid, old.Hash, next.Hash)
+		rev("applied", "no access changes", old.Hash, next.Hash, 0, 0)
 		return Response{V: 1, OK: true, Reload: res}
 	}
 	if len(ch.Widened) > 0 {
@@ -58,6 +68,7 @@ func (s *Server) reload(pid int) Response {
 				why = "could not ask for approval (" + policy.SafeText(err.Error()) + ")"
 			}
 			s.logf("reload pid=%d hash=%s->%s widened=%d denied: %s", pid, old.Hash, next.Hash, len(ch.Widened), why)
+			rev("declined", why, old.Hash, next.Hash, len(ch.Widened), len(ch.Narrowed))
 			return Response{V: 1, Code: "denied", Reload: res, Reason: "reload " + why + "; policy unchanged",
 				NextStep: "approve the prompt on the terminal running `lockbox unlock`, then run reload again"}
 		}
@@ -65,6 +76,7 @@ func (s *Server) reload(pid int) Response {
 	s.apply(old, next)
 	res.Applied = true
 	s.logf("reload pid=%d hash=%s->%s widened=%d narrowed=%d applied", pid, old.Hash, next.Hash, len(ch.Widened), len(ch.Narrowed))
+	rev("applied", "", old.Hash, next.Hash, len(ch.Widened), len(ch.Narrowed))
 	return Response{V: 1, OK: true, Reload: res}
 }
 

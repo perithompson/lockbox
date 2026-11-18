@@ -50,7 +50,7 @@ const (
 	grantBoth   = `[{"server":"echoer","env":{"TOKEN":"gh"}},{"server":"other","env":{"TOKEN":"db"}}]`
 )
 
-func newReloadEnv(t *testing.T, approverOK bool) *reloadEnv {
+func newReloadEnv(t *testing.T, approverOK bool, mods ...func(*broker.Server)) *reloadEnv {
 	t.Helper()
 	tmp, err := os.MkdirTemp("/tmp", "lbr")
 	if err != nil {
@@ -93,6 +93,9 @@ func newReloadEnv(t *testing.T, approverOK bool) *reloadEnv {
 			r.asked = append(r.asked, summary)
 			return r.answer, nil
 		}
+	}
+	for _, m := range mods {
+		m(srv)
 	}
 	go srv.Serve(ln)
 	r.srv = srv

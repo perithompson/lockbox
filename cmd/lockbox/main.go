@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/perithompson/lockbox/internal/approved"
+	"github.com/perithompson/lockbox/internal/audit"
 	"github.com/perithompson/lockbox/internal/broker"
 	"github.com/perithompson/lockbox/internal/client"
 	"github.com/perithompson/lockbox/internal/ident"
@@ -34,6 +36,8 @@ func main() {
 		lockCmd(os.Args[2:])
 	case "reload":
 		reloadCmd(os.Args[2:])
+	case "log":
+		logCmd(os.Args[2:])
 	case "policy":
 		policyCmd(os.Args[2:])
 	case "run":
@@ -49,6 +53,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, `usage:
   lockbox unlock [--policy FILE] [--socket P]   start the broker in this terminal and authorize providers
   lockbox lock [--socket P]                     wipe the secret cache
+  lockbox log [--project P] [--server S] [--secret N] [--since 24h|TIME] [--denied] [--json] [--audit FILE]
   lockbox reload [--socket P]                   re-read the policy; widening changes need approval on the unlock terminal
   lockbox policy check [--policy FILE]          validate a policy without starting the broker
   lockbox policy from-link 'URL' --alias A --secret S [--field LABEL | --list-fields]
@@ -63,6 +68,7 @@ func unlock(args []string) {
 	pol := fs.String("policy", "", "policy file (default ~/.config/lockbox/policy.json)")
 	sock := fs.String("socket", "", "socket path (default ~/.lockbox/broker.sock)")
 	appr := fs.String("approved", "", "record of the last approved policy (default ~/.lockbox/approved-policy.json)")
+	aud := fs.String("audit", "", "audit log file (default ~/.lockbox/audit.log)")
 	fs.Parse(args)
 	path := *pol
 	if path == "" {
@@ -87,14 +93,44 @@ func unlock(args []string) {
 			fatal(err.Error())
 		}
 	}
+	auditPath := *aud
+	if auditPath == "" {
+		if auditPath, err = audit.DefaultPath(); err != nil {
+			fatal(err.Error())
+		}
+	}
+	alog, err := audit.Open(auditPath) // no audit log, no broker: decisions must be recorded
+	if err != nil {
+		fatal("cannot open the audit log: " + err.Error())
+	}
 	snap, err := approved.Load(approvedPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "lockbox: warning: %v; treating the whole policy as unapproved\n", err)
 		snap = nil
 	}
 	approver := newTerminalApprover()
-	if err := approved.Gate(p, snap, approver.Approve); err != nil {
-		fatal(err.Error() + "; not starting")
+	asked := false
+	var gateAns bool
+	gateApprover := func(summary string) (bool, error) {
+		asked = true
+		ok, err := approver.Approve(summary)
+		gateAns = ok && err == nil
+		return ok, err
+	}
+	gerr := approved.Gate(p, snap, gateApprover)
+	if asked {
+		out := "approved"
+		if !gateAns {
+			out = "declined"
+		}
+		old := ""
+		if snap != nil {
+			old = snap.Hash
+		}
+		alog.Log(audit.Event{Event: "policy_approval", Outcome: out, OldHash: old, PolicyHash: p.Hash})
+	}
+	if gerr != nil {
+		fatal(gerr.Error() + "; not starting")
 	}
 	if err := approved.Save(approvedPath, p.Raw); err != nil {
 		fatal("could not record the approved policy: " + err.Error())
@@ -108,6 +144,7 @@ func unlock(args []string) {
 		c := make(chan os.Signal, 1)
 		signal.Notify(c, syscall.SIGINT, syscall.SIGTERM)
 		<-c
+		alog.Log(audit.Event{Event: "broker_stop", PolicyHash: p.Hash})
 		ln.Close()
 		os.Remove(sp)
 		os.Exit(0)
@@ -118,6 +155,7 @@ func unlock(args []string) {
 		Policy:     p,
 		PolicyPath: path,
 		Approver:   approver.Approve,
+		Audit:      alog,
 		OnApplied: func(np *policy.Policy) {
 			if err := approved.Save(approvedPath, np.Raw); err != nil {
 				fmt.Fprintf(os.Stderr, "lockbox: warning: could not record the approved policy: %v\n", err)
@@ -125,6 +163,9 @@ func unlock(args []string) {
 		},
 		Providers: buildProviders(p),
 		Log:       os.Stderr,
+	}
+	if err := alog.Log(audit.Event{Event: "broker_start", PolicyHash: p.Hash}); err != nil {
+		fatal("cannot write the audit log: " + err.Error())
 	}
 	fatal(s.Serve(ln).Error())
 }
@@ -248,6 +289,53 @@ func policyCmd(args []string) {
 	fmt.Fprintln(os.Stderr, "lockbox: snippet only; nothing was written. Merge it into policy.json yourself.")
 	if *field == "" {
 		fmt.Fprintln(os.Stderr, "lockbox: replace <field>, or rerun with --list-fields to see the labels.")
+	}
+}
+
+func logCmd(args []string) {
+	fs := flag.NewFlagSet("log", flag.ExitOnError)
+	project := fs.String("project", "", "only this project (or \"folder <path>\")")
+	server := fs.String("server", "", "only this server definition")
+	secret := fs.String("secret", "", "only events about this secret")
+	since := fs.String("since", "", "only events since a duration ago (24h) or an RFC 3339 time")
+	denied := fs.Bool("denied", false, "only denials")
+	asJSON := fs.Bool("json", false, "JSON lines")
+	aud := fs.String("audit", "", "audit log file (default ~/.lockbox/audit.log)")
+	fs.Parse(args)
+	f := audit.Filter{Project: *project, Server: *server, Secret: *secret, DeniedOnly: *denied}
+	if *since != "" {
+		if d, err := time.ParseDuration(*since); err == nil {
+			f.Since = time.Now().Add(-d)
+		} else if t, err := time.Parse(time.RFC3339, *since); err == nil {
+			f.Since = t
+		} else {
+			fatal("--since must be a duration like 24h or an RFC 3339 time")
+		}
+	}
+	path := *aud
+	if path == "" {
+		var err error
+		if path, err = audit.DefaultPath(); err != nil {
+			fatal(err.Error())
+		}
+	}
+	events, skipped, err := audit.Read(path)
+	if err != nil {
+		fatal("cannot read the audit log: " + err.Error())
+	}
+	for _, e := range events {
+		if !f.Match(e) {
+			continue
+		}
+		if *asJSON {
+			b, _ := json.Marshal(e)
+			fmt.Println(string(b))
+		} else {
+			fmt.Println(audit.Text(e))
+		}
+	}
+	if skipped > 0 {
+		fmt.Fprintf(os.Stderr, "lockbox: %d malformed audit lines skipped\n", skipped)
 	}
 }
 

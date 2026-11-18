@@ -44,7 +44,7 @@ func build(t *testing.T) unlockEnv {
 // process exits, or -1 once it is serving (the socket exists; it is then killed).
 func (e unlockEnv) start(t *testing.T) (int, string) {
 	t.Helper()
-	cmd := exec.Command(e.bin, "unlock", "--policy", e.policy, "--approved", e.approved, "--socket", e.sock)
+	cmd := exec.Command(e.bin, "unlock", "--policy", e.policy, "--approved", e.approved, "--audit", filepath.Join(e.dir, "audit", "audit.log"), "--socket", e.sock)
 	cmd.Stdin = nil // /dev/null: not a terminal
 	var se bytes.Buffer
 	cmd.Stderr = &se
@@ -96,6 +96,12 @@ func TestUnlockGate(t *testing.T) {
 		t.Fatalf("an approved policy must start: code=%d %q", code, errOut)
 	}
 
+	// the start was recorded in the audit log, with the policy hash and no values
+	auditPath := filepath.Join(e.dir, "audit", "audit.log")
+	if b, err := os.ReadFile(auditPath); err != nil || !strings.Contains(string(b), `"event":"broker_start"`) {
+		t.Fatalf("broker_start missing from the audit log: %v %q", err, b)
+	}
+
 	// an agent edits the file to widen access: a restart must refuse
 	widened := strings.Replace(startPolicy, `{"A": "a"}`, `{"A": "a", "B": "b"}`, 1)
 	write(widened)
@@ -125,5 +131,45 @@ func TestUnlockGate(t *testing.T) {
 	os.WriteFile(e.approved, []byte(`{"roots": [], "roots": []}`), 0o600)
 	if code, errOut := e.start(t); code != 1 || !strings.Contains(errOut, "unapproved") {
 		t.Errorf("corrupt record: code=%d %q", code, errOut)
+	}
+}
+
+func TestLogCommand(t *testing.T) {
+	e := build(t)
+	logPath := filepath.Join(e.dir, "audit", "audit.log")
+	os.MkdirAll(filepath.Dir(logPath), 0o700)
+	lines := `{"v":1,"time":"2026-11-18T10:00:00Z","event":"launch","outcome":"allowed","project":"github.com/a/b","server":"s1","secrets":["tok"]}
+{"v":1,"time":"2026-11-18T11:00:00Z","event":"launch","outcome":"denied","project":"github.com/c/d","server":"s2","reason":"no grant"}
+{"v":1,"time":"2026-11-18T12:00:00Z","event":"fetch","outcome":"miss","project":"github.com/a/b","secret":"tok"}
+garbage line
+`
+	os.WriteFile(logPath, []byte(lines), 0o600)
+	run := func(args ...string) (string, string) {
+		cmd := exec.Command(e.bin, append([]string{"log", "--audit", logPath}, args...)...)
+		var so, se bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &so, &se
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("log %v: %v %s", args, err, se.String())
+		}
+		return so.String(), se.String()
+	}
+	all, errOut := run()
+	if strings.Count(all, "\n") != 3 || !strings.Contains(errOut, "1 malformed") {
+		t.Errorf("all=%q err=%q", all, errOut)
+	}
+	if out, _ := run("--denied"); strings.Count(out, "\n") != 1 || !strings.Contains(out, "no grant") {
+		t.Errorf("--denied: %q", out)
+	}
+	if out, _ := run("--project", "github.com/a/b"); strings.Count(out, "\n") != 2 {
+		t.Errorf("--project: %q", out)
+	}
+	if out, _ := run("--secret", "tok"); strings.Count(out, "\n") != 2 {
+		t.Errorf("--secret matches the launch's secret list and the fetch: %q", out)
+	}
+	if out, _ := run("--server", "s2", "--json"); !strings.HasPrefix(out, "{") || !strings.Contains(out, `"server":"s2"`) {
+		t.Errorf("--json: %q", out)
+	}
+	if out, _ := run("--since", "2026-11-18T11:30:00Z"); strings.Count(out, "\n") != 1 || !strings.Contains(out, "fetch") {
+		t.Errorf("--since: %q", out)
 	}
 }
