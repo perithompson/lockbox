@@ -10,10 +10,11 @@ import (
 	"time"
 )
 
+// The command provider works on every platform; the keychain provider is
+// macOS-only, so a gate test that used it would fail on Linux for the wrong reason.
 const startPolicy = `{
- "accounts": {"local": {"provider": "keychain", "kind": "login", "id": "login"}},
- "secrets": {"a": {"provider": "keychain", "account": "local", "ref": "a"},
-             "b": {"provider": "keychain", "account": "local", "ref": "b"}},
+ "secrets": {"a": {"provider": "command", "command": ["/bin/echo", "a"]},
+             "b": {"provider": "command", "command": ["/bin/echo", "b"]}},
  "servers": {"s": {"kind": "command", "executable": "/bin/echo", "args": "any"}},
  "roots": ["/work"],
  "projects": {"github.com/org/repo": [{"server": "s", "env": {"A": "a"}}]}

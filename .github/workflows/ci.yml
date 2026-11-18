@@ -51,9 +51,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The module supports Go 1.25, but govulncheck v1.10.0 itself needs a newer
+      # Go to run; it still reads this module's go.mod and dependencies.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          go-version: "1.27"
           cache: true
       # A pinned version, not @latest: the tool that judges the code is itself pinned.
       - name: govulncheck
