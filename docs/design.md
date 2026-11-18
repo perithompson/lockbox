@@ -185,3 +185,12 @@ New open questions:
 22. **Weaker ACL than a trusted-application item** (ADR 0008): any process of the user can read an item through `security`. Worth recommending a dedicated, idle-locking keychain file for sensitive secrets, and `doctor` should say so.
 23. **`env import` item names.** Keys must equal policy secret names; a prefix or mapping flag may be wanted.
 24. **Overwrite behaviour:** `env set` replaces an existing item without asking (the update flag); confirm that is wanted.
+
+## Command provider (implemented, ADR 0009)
+`internal/provider/command`; policy secrets with `"provider": "command"`, `command` (argv, absolute program), optional `inherit` and `timeout` (default 15s, max 25s), no `account`, no `ref`. Runs with a scrubbed environment (baseline plus `inherit`, from the Broker's environment), cwd `/`, no stdin, stderr discarded, output capped at 1 MiB, the process group killed on timeout; errors carry only an exit status or cause. A reload that adds or changes a command is a widening and the prompt shows the full command line; `explain` shows `(command)` and never the command line.
+- **Tested:** unit tests (scrubbing, inherit, cwd, stdin, no leak in errors, timeout kills the group, output cap, a lingering helper, strict recipe decoding), policy validation and diff tests, an end-to-end run, and a real recipe in a sandbox: the macOS `security` tool reading a throwaway keychain, through `unlock` and `run`, with the audit log and the Broker log free of the value and the command line.
+- **Not exercised:** `pass`, `age` and `sops` (not installed here), a recipe that prompts through a GUI agent, and unlock-time pre-warming of agents.
+
+New open questions:
+25. **Pre-warming.** `unlock` authorizes 1Password but not command recipes, so a first fetch may show a pinentry prompt mid-launch (within the 25s limit). An optional `"warm": true` run at unlock could move that to the unlock terminal.
+26. **Command line in audit?** Only the secret name and provider are logged; the approved command line is in policy and in the reload diff.

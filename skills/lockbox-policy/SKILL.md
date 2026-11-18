@@ -34,6 +34,10 @@ Secret values stay out of this conversation: list labels with `--list-fields`, a
 
 Give the secret `"provider": "keychain"` with an account `{"provider": "keychain", "kind": "login", "id": "login"}` (or `"kind": "file"` and an absolute keychain file as `id`), and a `ref` that is the item name (letters, digits, `.`, `_`, `-`). Then the user runs `lockbox env set <secret name>` (hidden prompt, typed twice) or `lockbox env import <.env file>` (keys must equal secret names; it offers to delete the file only after everything was stored). Values are entered only at the user's terminal: never ask for one in the conversation, and never run these commands for them.
 
+## Add a secret that a command prints (pass, age, sops, vault, a cloud CLI)
+
+Use `{"provider": "command", "command": ["/abs/path/to/program", "arg", ...], "inherit": ["NAME"], "timeout": "10s"}` with no `account` and no `ref`. `command[0]` is an absolute program path; arguments are plain strings (no shell, no secret values in them). `inherit` lists non-secret variables the program needs from the Broker's environment, such as `PASSWORD_STORE_DIR`. The program gets no terminal and no stdin, so a recipe that must prompt on a tty fails. Because policy names code to run, the user sees and approves the full command line on `lockbox reload`; say what it will run when you propose one.
+
 ## Policy shapes
 
 ```json

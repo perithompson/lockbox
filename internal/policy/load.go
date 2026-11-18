@@ -13,7 +13,9 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
+	"github.com/perithompson/lockbox/internal/provider/command"
 	"github.com/perithompson/lockbox/internal/provider/keychain"
 )
 
@@ -135,6 +137,9 @@ func (p *Policy) validate() error {
 		if !providers[a.Provider] {
 			bad("accounts.%s: unknown provider %q", name, a.Provider)
 		}
+		if a.Provider == "command" {
+			bad("accounts.%s: the command provider has no accounts (its secrets carry their own command)", name)
+		}
 		if a.Kind == "" || a.ID == "" {
 			bad("accounts.%s: kind and id are required", name)
 		}
@@ -157,10 +162,31 @@ func (p *Policy) validate() error {
 	}
 	for _, name := range sortedKeys(p.Secrets) {
 		s := p.Secrets[name]
+		if !providers[s.Provider] {
+			bad("secrets.%s: unknown provider %q", name, s.Provider)
+			continue
+		}
+		if s.Provider == "command" {
+			if s.Account != "" || s.Ref != "" {
+				bad("secrets.%s: a command secret names no account and no ref; use command", name)
+			}
+			d := time.Duration(0)
+			if s.Timeout != "" {
+				var err error
+				if d, err = time.ParseDuration(s.Timeout); err != nil || d <= 0 {
+					bad("secrets.%s: invalid timeout %q", name, s.Timeout)
+				}
+			}
+			if err := (command.Spec{Command: s.Command, Inherit: s.Inherit, Timeout: d}).Validate(); err != nil {
+				bad("secrets.%s: %v", name, err)
+			}
+			continue
+		}
+		if len(s.Command) > 0 || len(s.Inherit) > 0 || s.Timeout != "" {
+			bad("secrets.%s: command, inherit and timeout are only for the command provider", name)
+		}
 		acc, ok := p.Accounts[s.Account]
 		switch {
-		case !providers[s.Provider]:
-			bad("secrets.%s: unknown provider %q", name, s.Provider)
 		case !ok:
 			bad("secrets.%s: unknown account %q (every secret must name an account)", name, s.Account)
 		case acc.Provider != s.Provider:

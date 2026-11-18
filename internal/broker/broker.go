@@ -420,7 +420,7 @@ func (s *Server) fetch(pol *policy.Policy, secName string, a *auditCtx) (string,
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	b, err := prov.Get(ctx, provider.Account{Alias: sec.Account, Kind: acc.Kind, ID: acc.ID}, sec.Ref)
+	b, err := prov.Get(ctx, provider.Account{Alias: sec.Account, Kind: acc.Kind, ID: acc.ID}, sec.ProviderRef())
 	if err != nil {
 		s.logf("fetch secret=%s provider=%s account=%s failed: %v", secName, sec.Provider, sec.Account, err)
 		ev("provider_failure", "failed", "provider error") // never the error text: it could name items

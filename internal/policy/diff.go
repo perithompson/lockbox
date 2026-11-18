@@ -73,6 +73,15 @@ func (p *Policy) capabilities(skip map[string]bool) map[string]string {
 	usedAccounts := map[string]bool{}
 	for name := range usedSecrets {
 		s := p.Secrets[name]
+		if s.Provider == "command" {
+			// Show exactly what would be executed: the human approves a program run.
+			inh := append([]string(nil), s.Inherit...)
+			sort.Strings(inh)
+			key := strings.Join(s.Command, "\x00") + "|" + strings.Join(inh, ",") + "|" + s.Timeout
+			m["secret:"+name+":command|"+key] = fmt.Sprintf("secret %s RUNS: %s (inherit [%s], timeout %s)", SafeText(name),
+				SafeText(strings.Join(s.Command, " ")), SafeText(strings.Join(inh, ",")), SafeText(orDefault(s.Timeout)))
+			continue
+		}
 		usedAccounts[s.Account] = true
 		m["secret:"+name+":"+s.Provider+"|"+s.Account+"|"+s.Ref] = fmt.Sprintf("secret %s = %s account %s (reference changed or new)", SafeText(name), SafeText(s.Provider), SafeText(s.Account))
 	}
@@ -115,6 +124,13 @@ func serverNarrower(o, n Server) bool {
 		return hasPrefix(n.Args.Prefix, o.Args.Prefix)
 	}
 	return false
+}
+
+func orDefault(t string) string {
+	if t == "" {
+		return "default"
+	}
+	return t
 }
 
 func ttlSpan(t TTL) time.Duration {
@@ -198,6 +214,8 @@ func ChangedSecrets(old, new *Policy) []string {
 	for name, o := range old.Secrets {
 		n, ok := new.Secrets[name]
 		if !ok || n.Provider != o.Provider || n.Account != o.Account || n.Ref != o.Ref ||
+			strings.Join(n.Command, "\x00") != strings.Join(o.Command, "\x00") ||
+			strings.Join(n.Inherit, ",") != strings.Join(o.Inherit, ",") || n.Timeout != o.Timeout ||
 			!sameAccount(new.Accounts[n.Account], old.Accounts[o.Account]) {
 			out = append(out, name)
 		}

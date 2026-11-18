@@ -185,7 +185,11 @@ func RenderExplain(e *broker.ExplainResult) string {
 			fmt.Fprintf(&b, "  inherits: %s\n", strings.Join(s.Inherit, ", "))
 		}
 		for _, e := range s.Env {
-			fmt.Fprintf(&b, "  %s <- secret %s (account %s)\n", e.Var, e.Secret, e.Account)
+			if e.Account == "" {
+				fmt.Fprintf(&b, "  %s <- secret %s (command)\n", e.Var, e.Secret)
+			} else {
+				fmt.Fprintf(&b, "  %s <- secret %s (account %s)\n", e.Var, e.Secret, e.Account)
+			}
 		}
 	}
 	for _, w := range e.Warnings {

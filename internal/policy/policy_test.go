@@ -240,3 +240,61 @@ func TestKeychainValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestCommandSecrets(t *testing.T) {
+	ok := `{"secrets": {"pw": {"provider": "command", "command": ["/opt/homebrew/bin/pass", "show", "work/api"], "inherit": ["PASSWORD_STORE_DIR"], "timeout": "10s"},
+                         "plain": {"provider": "command", "command": ["/bin/echo", "x"]}},
+         "servers": {"s": {"kind": "command", "executable": "any", "args": "any"}},
+         "folders": {"/tmp/work": [{"server": "s", "env": {"API_KEY": "pw"}}]}}`
+	p, err := Parse([]byte(ok))
+	if err != nil {
+		t.Fatalf("valid command policy rejected: %v", err)
+	}
+	ref := p.Secrets["pw"].ProviderRef()
+	if !strings.Contains(ref, `"/opt/homebrew/bin/pass"`) || !strings.Contains(ref, `"PASSWORD_STORE_DIR"`) || !strings.Contains(ref, "10000000000") {
+		t.Errorf("provider ref: %s", ref)
+	}
+	for name, edit := range map[string][2]string{
+		"relative program":     {`"/opt/homebrew/bin/pass"`, `"pass"`},
+		"no command":           {`"command": ["/bin/echo", "x"]`, `"command": []`},
+		"account on a command": {`"provider": "command", "command": ["/bin/echo", "x"]`, `"provider": "command", "account": "a", "command": ["/bin/echo", "x"]`},
+		"ref on a command":     {`"provider": "command", "command": ["/bin/echo", "x"]`, `"provider": "command", "ref": "r", "command": ["/bin/echo", "x"]`},
+		"bad timeout":          {`"10s"`, `"soon"`},
+		"timeout too long":     {`"10s"`, `"1h"`},
+		"inherit OP_":          {`"PASSWORD_STORE_DIR"`, `"OP_ACCOUNT"`},
+		"multiline argument":   {`"work/api"`, `"a\nb"`},
+	} {
+		if _, err := Parse([]byte(strings.Replace(ok, edit[0], edit[1], 1))); err == nil {
+			t.Errorf("%s: expected an error", name)
+		}
+	}
+	// command fields on other providers, and accounts for the command provider
+	other := `{"accounts": {"k": {"provider": "keychain", "kind": "login", "id": "login"}},
+               "secrets": {"a": {"provider": "keychain", "account": "k", "ref": "x", "command": ["/bin/echo"]}}}`
+	if _, err := Parse([]byte(other)); err == nil {
+		t.Error("command on a keychain secret must be refused")
+	}
+	acct := `{"accounts": {"c": {"provider": "command", "kind": "x", "id": "y"}}}`
+	if _, err := Parse([]byte(acct)); err == nil {
+		t.Error("the command provider has no accounts")
+	}
+}
+
+func TestCommandChangeIsAWideningThatShowsTheFullCommand(t *testing.T) {
+	base := `{"secrets": {"pw": {"provider": "command", "command": ["/bin/echo", "old"]}},
+              "servers": {"s": {"kind": "command", "executable": "any", "args": "any"}},
+              "folders": {"/tmp/w": [{"server": "s", "env": {"K": "pw"}}]}}`
+	changed := strings.Replace(base, `"old"`, `"new-arg"`, 1)
+	ch := Diff(load(t, base), load(t, changed))
+	all := strings.Join(ch.Widened, "\n")
+	if len(ch.Widened) == 0 || !strings.Contains(all, "RUNS: /bin/echo new-arg") {
+		t.Errorf("a changed command must widen and show what runs: %+v", ch)
+	}
+	if got := ChangedSecrets(load(t, base), load(t, changed)); len(got) != 1 || got[0] != "pw" {
+		t.Errorf("a changed command invalidates the cached value: %v", got)
+	}
+	inh := strings.Replace(base, `"command": ["/bin/echo", "old"]`, `"command": ["/bin/echo", "old"], "inherit": ["HOME"]`, 1)
+	if ch := Diff(load(t, base), load(t, inh)); len(ch.Widened) == 0 {
+		t.Error("a new inherit name must widen")
+	}
+}

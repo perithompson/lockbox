@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/perithompson/lockbox/internal/provider/command"
 )
 
 // AnyExecutable is the explicit opt-in value for Server.Executable meaning
@@ -77,10 +79,26 @@ type Account struct {
 
 type Secret struct {
 	Provider string `json:"provider"`
-	Account  string `json:"account"`
-	Ref      string `json:"ref"`
+	Account  string `json:"account,omitempty"`
+	Ref      string `json:"ref,omitempty"`
 	TTL      *TTL   `json:"ttl,omitempty"`
 	Note     string `json:"note,omitempty"`
+
+	// Provider "command" only: the program and arguments to run, the
+	// non-secret environment names it may see, and how long it may take.
+	Command []string `json:"command,omitempty"`
+	Inherit []string `json:"inherit,omitempty"`
+	Timeout string   `json:"timeout,omitempty"`
+}
+
+// ProviderRef is what the Broker hands the provider as the reference: the
+// secret's ref, or for the command provider its encoded recipe.
+func (s Secret) ProviderRef() string {
+	if s.Provider != "command" {
+		return s.Ref
+	}
+	d, _ := time.ParseDuration(s.Timeout) // validated at load
+	return command.EncodeRef(command.Spec{Command: s.Command, Inherit: s.Inherit, Timeout: d})
 }
 
 type Server struct {

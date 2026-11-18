@@ -23,6 +23,7 @@ import (
 	"github.com/perithompson/lockbox/internal/ident"
 	"github.com/perithompson/lockbox/internal/policy"
 	"github.com/perithompson/lockbox/internal/provider"
+	"github.com/perithompson/lockbox/internal/provider/command"
 	"github.com/perithompson/lockbox/internal/provider/keychain"
 	"github.com/perithompson/lockbox/internal/provider/onepassword"
 )
@@ -185,6 +186,8 @@ func buildProviders(p *policy.Policy) provider.Registry {
 		switch s.Provider {
 		case "1password":
 			used[s.Account] = true
+		case "command":
+			reg["command"] = &command.Command{}
 		case "keychain":
 			if runtime.GOOS != "darwin" {
 				fatal("the policy has keychain secrets, but the keychain provider is only available on macOS")

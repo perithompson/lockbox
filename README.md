@@ -70,6 +70,14 @@ Put `$API_TOKEN` in single quotes: secrets arrive only as environment variables,
 
 No password manager? Use the macOS Keychain: give the secret `"provider": "keychain"` (see [ADR 0008](docs/adr/0008-keychain-via-security-tool.md)), then `lockbox env set api_token` stores it from a hidden terminal prompt, and `lockbox env import .env` moves a `.env` file in (it asks before deleting the file).
 
+Already use `pass`, `age`, `sops`, `vault` or a cloud CLI? A secret can be a command lockbox runs for you (scrubbed environment, no terminal, output never logged; you approve the full command line):
+
+```json
+"secrets": {"api_key": {"provider": "command", "command": ["/opt/homebrew/bin/pass", "show", "work/api-key"], "inherit": ["PASSWORD_STORE_DIR"]}}
+```
+
+Typical recipes (`pass show …`, `age -d -i key.txt file.age`, `sops -d --extract '["key"]' file.yaml`) fit this shape; only the macOS `security` tool has been tried here. Details in [ADR 0009](docs/adr/0009-command-provider.md).
+
 Have a 1Password item link? `lockbox policy from-link '<link>' --alias work --secret api_token --list-fields` lists the item's field labels (never values) and prints the policy snippet to paste.
 
 ### MCP servers
@@ -95,7 +103,7 @@ Lockbox is a **guardrail, not a boundary against malware running as you** ([ADR 
 
 ## Status
 
-Early and in daily use by its author. Working: policy, `unlock`/`lock`/`reload`/`run`/`explain`, 1Password provider (desktop app), macOS Keychain provider with `lockbox env set/import/delete`, TTL cache, exact-folder and project grants, approved-policy record, MCP stub, audit log with `lockbox log`. Planned: environment-capture and command providers, `doctor`, request queue, release packaging. See [docs/design.md](docs/design.md) for status and open questions.
+Early and in daily use by its author. Working: policy, `unlock`/`lock`/`reload`/`run`/`explain`, 1Password provider (desktop app), macOS Keychain provider with `lockbox env set/import/delete`, command provider (any program that prints the secret), TTL cache, exact-folder and project grants, approved-policy record, MCP stub, audit log with `lockbox log`. Planned: environment capture, `doctor`, request queue, release packaging. See [docs/design.md](docs/design.md) for status and open questions.
 
 ## Docs
 

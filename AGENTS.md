@@ -17,7 +17,7 @@ A local, policy-gated secret broker for coding agents and MCP servers. Go, stand
 - The audit `Event` type carries names only; add a field only if it can never hold a value, reference or argument.
 
 ## Layout
-`cmd/lockbox` is the CLI (`unlock`, `lock`, `reload`, `run`, `explain`, `log`, `env`, `policy`). `internal/`: `policy` (load, `Decide`, `Diff`), `broker` (socket server, launch, reload), `client` (`run`, `explain`), `ident` (caller to project), `provider/{onepassword,keychain}`, `envfile`, `cache`, `redact`, `launchenv`, `proxy`, `stub`, `approved`, `audit`, `procinfo`, `wire`, `peer`. `skills/lockbox-policy` is the agent skill; `docs/` holds the design, ADRs and proposals; `demo/` re-records the README GIF (`demo/record.sh`, fake secrets in a throwaway HOME).
+`cmd/lockbox` is the CLI (`unlock`, `lock`, `reload`, `run`, `explain`, `log`, `env`, `policy`). `internal/`: `policy` (load, `Decide`, `Diff`), `broker` (socket server, launch, reload), `client` (`run`, `explain`), `ident` (caller to project), `provider/{onepassword,keychain,command}`, `envfile`, `cache`, `redact`, `launchenv`, `proxy`, `stub`, `approved`, `audit`, `procinfo`, `wire`, `peer`. `skills/lockbox-policy` is the agent skill; `docs/` holds the design, ADRs and proposals; `demo/` re-records the README GIF (`demo/record.sh`, fake secrets in a throwaway HOME).
 
 ## Working here
 - Record a hard-to-reverse, surprising decision as the next ADR in `docs/adr/`; keep `docs/design.md` status and open questions current.

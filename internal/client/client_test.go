@@ -17,6 +17,7 @@ import (
 	"github.com/perithompson/lockbox/internal/ident"
 	"github.com/perithompson/lockbox/internal/policy"
 	"github.com/perithompson/lockbox/internal/provider"
+	"github.com/perithompson/lockbox/internal/provider/command"
 )
 
 type fakeProv map[string]string
@@ -470,5 +471,47 @@ func TestUnboundCommandServerForFolder(t *testing.T) {
 	}
 	if code, _, _ := run(e, "", "", "printenv", "API_TOKEN"); code != ExitDenied {
 		t.Errorf("subfolder must be denied: %d", code)
+	}
+}
+
+func TestCommandProviderEndToEnd(t *testing.T) {
+	tmp, err := os.MkdirTemp("/tmp", "lbc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp, _ = filepath.EvalSymlinks(tmp)
+	t.Cleanup(func() { os.RemoveAll(tmp) })
+	folder := filepath.Join(tmp, "work")
+	os.MkdirAll(folder, 0o755)
+	recipe := filepath.Join(tmp, "recipe.sh")
+	os.WriteFile(recipe, []byte("#!/bin/sh\nprintf 'cmd-secret-value-9876\\n'\n"), 0o755)
+	pj := fmt.Sprintf(`{
+	 "secrets": {"tok": {"provider": "command", "command": [%q], "ttl": "1h"}},
+	 "servers": {"unbound": {"kind": "command", "executable": "any", "args": "any"}},
+	 "folders": {%q: [{"server": "unbound", "env": {"API_TOKEN": "tok"}}]}
+	}`, recipe, folder)
+	p, err := policy.Parse([]byte(pj))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sock := filepath.Join(tmp, "s", "b.sock")
+	ln, err := broker.Listen(sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go (&broker.Server{Resolver: ident.NewResolver(p.Roots, p.RemoteAliases), Policy: p,
+		Providers: provider.Registry{"command": &command.Command{}}}).Serve(ln)
+	if err := os.Chdir(folder); err != nil {
+		t.Fatal(err)
+	}
+	e := env{sock: sock, tmp: tmp}
+	code, out, errOut := run(e, "", "", "sh", "-c", `echo "len=${#API_TOKEN}"; echo "val=$API_TOKEN"`)
+	if code != 0 || !strings.Contains(out, "len=21") || !strings.Contains(out, "val=[REDACTED]") || strings.Contains(out+errOut, "cmd-secret-value") {
+		t.Errorf("code=%d out=%q err=%q", code, out, errOut)
+	}
+	var so, se bytes.Buffer
+	if c := Explain(e.sock, false, &so, &se); c != 0 || !strings.Contains(so.String(), "API_TOKEN <- secret tok (command)") || strings.Contains(so.String(), recipe) {
+		t.Errorf("explain: %d %q (the command line is not shown to the caller)", c, so.String())
 	}
 }
