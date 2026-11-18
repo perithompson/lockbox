@@ -5,7 +5,7 @@ Status: design only, no code. Vocabulary is in [GLOSSARY.md](../GLOSSARY.md); de
 ## What it is
 A local, policy-gated secret broker for coding agents and MCP servers on a laptop. A long-lived **Broker** holds secrets in memory; `lockbox run -- <command>` launches an allowed command or MCP server with only the secrets its Project is granted. It replaces plaintext `.env` files and ambient shell secrets, and means an agent never needs to call `op` itself (agents often refuse or cannot authenticate to `op`).
 
-Single binary, Go 1.24+, standard library only (no third-party modules), macOS (arm64/amd64) and Linux. Prior art: `github.com/antoniomika/lend` (zero-dependency Go SSH-agent proxy with local approval). Habits to borrow: strict JSON decoding, `0700` socket dirs, `O_NOFOLLOW` private files, peer credentials, escaped prompts.
+Single binary, Go 1.25+ (the standard-library-only rule now applies to the core; see ADR 0010), macOS (arm64/amd64) and Linux. Prior art: `github.com/antoniomika/lend` (zero-dependency Go SSH-agent proxy with local approval). Habits to borrow: strict JSON decoding, `0700` socket dirs, `O_NOFOLLOW` private files, peer credentials, escaped prompts.
 
 ## Policy
 - Strict JSON; unknown and duplicate keys rejected; optional `note` string on every entry. Lives at `~/.config/lockbox/policy.json`, never in a repo. Broker fails to start on any validation error. (ADR 0004)
@@ -56,7 +56,7 @@ Revised by the user after slice two: 1Password now comes before the Keychain, be
 - Whether Go 1.24 stdlib `crypto/pbkdf2` / `crypto/hkdf` exist as believed (only relevant if a crypto need ever arises; currently none).
 
 ## Unconfirmed assumptions
-Platforms macOS + Linux; one Broker per user; module path `github.com/perithompson/lockbox`; Go 1.24, standard library only.
+Platforms macOS + Linux; one Broker per user; module path `github.com/perithompson/lockbox`; Go 1.25 (raised from 1.24 to take fixed `golang.org/x/text`/`x/sys` releases); standard library only in the core.
 
 ## Open questions
 Items the brief leaves unclear or in tension; none are decided here.

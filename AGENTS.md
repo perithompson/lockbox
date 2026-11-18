@@ -3,7 +3,7 @@
 A local, policy-gated secret broker for coding agents and MCP servers. Go, standard library only. Behaviour lives in [docs/design.md](docs/design.md), the vocabulary in [GLOSSARY.md](GLOSSARY.md) (use those terms), the reasons in [docs/adr/](docs/adr/).
 
 ## Build and test
-- Go 1.24 or newer (`go version`); check with `go vet ./... && go test -race -count=1 ./...`.
+- Go 1.25 or newer (`go version`); check with `go vet ./... && go test -race -count=1 ./...`.
 - Tests run real `git`, a fake `op`, and put unix sockets under `/tmp` (socket paths are length-limited). Several chdir the test process, so keep them serial.
 - Build to a path outside the repo: `go build -o <path> ./cmd/lockbox`.
 

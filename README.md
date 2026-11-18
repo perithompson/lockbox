@@ -39,7 +39,7 @@ Lockbox puts one human-controlled policy between agents and secrets.
 
 ## Quick start
 
-Requires Go 1.24+ and, for 1Password, the `op` CLI with desktop-app integration. Developed and tested on macOS; Linux is untested.
+Requires Go 1.25+ and, for 1Password, the `op` CLI with desktop-app integration. Developed and tested on macOS; Linux is untested.
 
 ```sh
 git clone https://github.com/perithompson/lockbox && cd lockbox
