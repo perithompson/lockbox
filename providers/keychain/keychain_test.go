@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/perithompson/lockbox/internal/provider"
+	"github.com/perithompson/lockbox/providers"
 )
 
 // fakeSecurity emulates the parts of /usr/bin/security we use, recording argv
@@ -48,7 +48,7 @@ esac
 	return
 }
 
-var login = provider.Account{Alias: "login", Kind: "login", ID: "login"}
+var login = providers.Account{Alias: "login", Kind: "login", ID: "login"}
 
 func TestSetGetDeleteNeverPutsValuesInArgv(t *testing.T) {
 	bin, rec, _ := fakeSecurity(t)
@@ -65,7 +65,7 @@ func TestSetGetDeleteNeverPutsValuesInArgv(t *testing.T) {
 	if err := k.Delete(ctx, login, "api_key"); err != nil {
 		t.Fatal(err)
 	}
-	if err := k.Delete(ctx, login, "api_key"); !errors.Is(err, provider.ErrNotFound) {
+	if err := k.Delete(ctx, login, "api_key"); !errors.Is(err, providers.ErrNotFound) {
 		t.Errorf("second delete should be ErrNotFound: %v", err)
 	}
 	b, _ := os.ReadFile(rec)
@@ -122,7 +122,7 @@ func TestValidationAndFileAccount(t *testing.T) {
 	if err := k.Set(ctx, login, "ok", nil); err == nil {
 		t.Error("empty value refused")
 	}
-	file := provider.Account{Kind: "file", ID: "/tmp/some dir/x.keychain-db"}
+	file := providers.Account{Kind: "file", ID: "/tmp/some dir/x.keychain-db"}
 	if err := k.Set(ctx, file, "ok", []byte("v")); err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestValidationAndFileAccount(t *testing.T) {
 	if !strings.Contains(string(b), ` "/tmp/some dir/x.keychain-db"`) {
 		t.Errorf("a keychain file must be quoted on the stdin line:\n%s", b)
 	}
-	for _, bad := range []provider.Account{
+	for _, bad := range []providers.Account{
 		{Kind: "file", ID: `/tmp/a"b`}, {Kind: "file", ID: "relative"}, {Kind: "file", ID: "/tmp/a\nb"}, {Kind: "icloud", ID: "x"},
 	} {
 		if _, err := k.Get(ctx, bad, "ok"); err == nil {
@@ -158,7 +158,7 @@ func TestRealSecurityToolInThrowawayKeychain(t *testing.T) {
 		t.Fatalf("unlock: %v %s", err, out)
 	}
 	k := &Keychain{}
-	acct := provider.Account{Kind: "file", ID: kc}
+	acct := providers.Account{Kind: "file", ID: kc}
 	ctx := context.Background()
 	value := []byte("p@ss \"w0rd\" $x\\y with spaces")
 	if err := k.Set(ctx, acct, "real_item", value); err != nil {
@@ -180,7 +180,7 @@ func TestRealSecurityToolInThrowawayKeychain(t *testing.T) {
 	if _, err := k.Get(ctx, acct, "real_item"); err == nil {
 		t.Error("deleted item must not be readable")
 	}
-	if err := k.Delete(ctx, acct, "real_item"); !errors.Is(err, provider.ErrNotFound) {
+	if err := k.Delete(ctx, acct, "real_item"); !errors.Is(err, providers.ErrNotFound) {
 		t.Errorf("%v", err)
 	}
 }

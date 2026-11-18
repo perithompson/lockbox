@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/perithompson/lockbox/internal/launchenv"
-	"github.com/perithompson/lockbox/internal/provider"
+	"github.com/perithompson/lockbox/providers"
 )
 
 var accountIDRE = regexp.MustCompile(`^[A-Za-z0-9]+$`)
@@ -30,7 +30,7 @@ func (o *OnePassword) env() []string {
 	return launchenv.Build(os.Environ(), nil, nil)
 }
 
-func checkAccount(a provider.Account) error {
+func checkAccount(a providers.Account) error {
 	if a.Kind != "desktop" {
 		// service-account kind is planned (needs a token source) but not built
 		return fmt.Errorf("1password account kind %q is not supported yet", a.Kind)
@@ -43,7 +43,7 @@ func checkAccount(a provider.Account) error {
 
 // Get reads one secret reference. Errors never include op's stderr, which
 // can contain vault/item names or references.
-func (o *OnePassword) Get(ctx context.Context, acct provider.Account, ref string) ([]byte, error) {
+func (o *OnePassword) Get(ctx context.Context, acct providers.Account, ref string) ([]byte, error) {
 	if err := checkAccount(acct); err != nil {
 		return nil, err
 	}
@@ -71,7 +71,7 @@ func (o *OnePassword) Get(ctx context.Context, acct provider.Account, ref string
 // first prompt happens at the user's terminal). It runs `op vault list`, which
 // needs access and so triggers approval; `op whoami` does not (it only reports
 // existing sign-in state and fails with "not signed in"). Output is discarded.
-func (o *OnePassword) Authorize(ctx context.Context, acct provider.Account) error {
+func (o *OnePassword) Authorize(ctx context.Context, acct providers.Account) error {
 	if err := checkAccount(acct); err != nil {
 		return err
 	}

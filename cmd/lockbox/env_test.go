@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/perithompson/lockbox/internal/policy"
-	"github.com/perithompson/lockbox/internal/provider"
+	"github.com/perithompson/lockbox/providers"
 )
 
 type memStore struct {
@@ -18,14 +18,16 @@ type memStore struct {
 	failSet map[string]bool
 }
 
-func (s *memStore) key(a provider.Account, ref string) string { return a.Kind + "|" + a.ID + "|" + ref }
-func (s *memStore) Get(_ context.Context, a provider.Account, ref string) ([]byte, error) {
+func (s *memStore) key(a providers.Account, ref string) string {
+	return a.Kind + "|" + a.ID + "|" + ref
+}
+func (s *memStore) Get(_ context.Context, a providers.Account, ref string) ([]byte, error) {
 	if v, ok := s.m[s.key(a, ref)]; ok {
 		return []byte(v), nil
 	}
-	return nil, provider.ErrNotFound
+	return nil, providers.ErrNotFound
 }
-func (s *memStore) Set(_ context.Context, a provider.Account, ref string, v []byte) error {
+func (s *memStore) Set(_ context.Context, a providers.Account, ref string, v []byte) error {
 	if s.failSet[ref] {
 		return errors.New("store refused")
 	}
@@ -35,9 +37,9 @@ func (s *memStore) Set(_ context.Context, a provider.Account, ref string, v []by
 	s.m[s.key(a, ref)] = string(v)
 	return nil
 }
-func (s *memStore) Delete(_ context.Context, a provider.Account, ref string) error {
+func (s *memStore) Delete(_ context.Context, a providers.Account, ref string) error {
 	if _, ok := s.m[s.key(a, ref)]; !ok {
-		return provider.ErrNotFound
+		return providers.ErrNotFound
 	}
 	delete(s.m, s.key(a, ref))
 	return nil

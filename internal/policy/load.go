@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/perithompson/lockbox/internal/provider/command"
-	"github.com/perithompson/lockbox/internal/provider/keychain"
+	"github.com/perithompson/lockbox/providers/command"
+	"github.com/perithompson/lockbox/providers/keychain"
 )
 
 var (

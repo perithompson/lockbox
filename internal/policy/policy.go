@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/perithompson/lockbox/internal/provider/command"
+	"github.com/perithompson/lockbox/providers/command"
 )
 
 // AnyExecutable is the explicit opt-in value for Server.Executable meaning

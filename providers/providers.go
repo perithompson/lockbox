@@ -1,6 +1,6 @@
-// Package provider defines the secret-backend interface. No real provider
-// exists yet (slice three); tests use fakes.
-package provider
+// Package providers defines the secret-backend interface and registry. Each
+// backend lives in its own sub-package: onepassword, keychain, command.
+package providers
 
 import (
 	"context"

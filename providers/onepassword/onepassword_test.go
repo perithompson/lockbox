@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/perithompson/lockbox/internal/provider"
+	"github.com/perithompson/lockbox/providers"
 )
 
 // fakeOp records its argv and environment, then behaves per FAKE_MODE.
@@ -34,7 +34,7 @@ printf '%s' 's3cret-value'
 	return bin, rec, mode
 }
 
-var acct = provider.Account{Alias: "work", Kind: "desktop", ID: "ACCTEXAMPLE0123456789ABCD"}
+var acct = providers.Account{Alias: "work", Kind: "desktop", ID: "ACCTEXAMPLE0123456789ABCD"}
 
 func TestGetArgsAndScrubbedEnv(t *testing.T) {
 	bin, rec, _ := fakeOp(t)
@@ -70,11 +70,11 @@ func TestRefusals(t *testing.T) {
 	bin, rec, _ := fakeOp(t)
 	p := &OnePassword{Bin: bin}
 	for name, c := range map[string]struct {
-		a   provider.Account
+		a   providers.Account
 		ref string
 	}{
-		"service-account kind": {provider.Account{Kind: "service-account", ID: "ABC"}, "op://v/i/f"},
-		"bad account id":       {provider.Account{Kind: "desktop", ID: "--account x"}, "op://v/i/f"},
+		"service-account kind": {providers.Account{Kind: "service-account", ID: "ABC"}, "op://v/i/f"},
+		"bad account id":       {providers.Account{Kind: "desktop", ID: "--account x"}, "op://v/i/f"},
 		"not an op ref":        {acct, "--help"},
 	} {
 		if _, err := p.Get(context.Background(), c.a, c.ref); err == nil {

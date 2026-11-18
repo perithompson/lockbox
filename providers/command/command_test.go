@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/perithompson/lockbox/internal/provider"
+	"github.com/perithompson/lockbox/providers"
 )
 
 func script(t *testing.T, body string) string {
@@ -22,7 +22,7 @@ func script(t *testing.T, body string) string {
 
 func get(t *testing.T, c *Command, s Spec) ([]byte, error) {
 	t.Helper()
-	return c.Get(context.Background(), provider.Account{}, EncodeRef(s))
+	return c.Get(context.Background(), providers.Account{}, EncodeRef(s))
 }
 
 func TestReadsStdoutAndTrimsOneNewline(t *testing.T) {
@@ -142,7 +142,7 @@ func TestSpecValidationAndStrictDecode(t *testing.T) {
 	}
 	c := &Command{}
 	for _, ref := range []string{`not json`, `{"command":["/bin/true"],"extra":1}`, `{"command":["/bin/echo"]} {}`} {
-		if _, err := c.Get(context.Background(), provider.Account{}, ref); err == nil {
+		if _, err := c.Get(context.Background(), providers.Account{}, ref); err == nil {
 			t.Errorf("ref %q must be refused", ref)
 		}
 	}

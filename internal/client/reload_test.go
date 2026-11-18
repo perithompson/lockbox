@@ -13,7 +13,7 @@ import (
 	"github.com/perithompson/lockbox/internal/broker"
 	"github.com/perithompson/lockbox/internal/ident"
 	"github.com/perithompson/lockbox/internal/policy"
-	"github.com/perithompson/lockbox/internal/provider"
+	"github.com/perithompson/lockbox/providers"
 )
 
 type reloadEnv struct {
@@ -85,7 +85,7 @@ func newReloadEnv(t *testing.T, approverOK bool, mods ...func(*broker.Server)) *
 	}
 	t.Cleanup(func() { ln.Close() })
 	srv := &broker.Server{Resolver: ident.NewResolver(p.Roots, p.RemoteAliases), Policy: p, PolicyPath: r.path,
-		Providers: provider.Registry{"keychain": providerFunc(func(ctx context.Context, a provider.Account, ref string) ([]byte, error) {
+		Providers: providers.Registry{"keychain": providerFunc(func(ctx context.Context, a providers.Account, ref string) ([]byte, error) {
 			return r.prov.Get(ctx, a, ref)
 		})}}
 	if approverOK {
@@ -103,9 +103,9 @@ func newReloadEnv(t *testing.T, approverOK bool, mods ...func(*broker.Server)) *
 	return r
 }
 
-type providerFunc func(context.Context, provider.Account, string) ([]byte, error)
+type providerFunc func(context.Context, providers.Account, string) ([]byte, error)
 
-func (f providerFunc) Get(ctx context.Context, a provider.Account, ref string) ([]byte, error) {
+func (f providerFunc) Get(ctx context.Context, a providers.Account, ref string) ([]byte, error) {
 	return f(ctx, a, ref)
 }
 

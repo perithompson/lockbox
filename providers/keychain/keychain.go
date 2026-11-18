@@ -23,7 +23,7 @@ import (
 	"time"
 
 	"github.com/perithompson/lockbox/internal/launchenv"
-	"github.com/perithompson/lockbox/internal/provider"
+	"github.com/perithompson/lockbox/providers"
 )
 
 // Service is the keychain service name every lockbox item is stored under.
@@ -67,7 +67,7 @@ func (k *Keychain) bin() string {
 func (k *Keychain) env() []string { return launchenv.Build(os.Environ(), nil, nil) }
 
 // target returns the keychain file argument for an account ("" = default).
-func target(a provider.Account) (string, error) {
+func target(a providers.Account) (string, error) {
 	switch a.Kind {
 	case "login":
 		return "", nil
@@ -89,7 +89,7 @@ func exitText(err error) string {
 }
 
 // Get reads one secret. Errors never include the tool's stderr.
-func (k *Keychain) Get(ctx context.Context, acct provider.Account, ref string) ([]byte, error) {
+func (k *Keychain) Get(ctx context.Context, acct providers.Account, ref string) ([]byte, error) {
 	kc, err := target(acct)
 	if err != nil {
 		return nil, err
@@ -120,7 +120,7 @@ func (k *Keychain) Get(ctx context.Context, acct provider.Account, ref string) (
 }
 
 // Set stores or replaces a secret and reads it back to verify.
-func (k *Keychain) Set(ctx context.Context, acct provider.Account, ref string, value []byte) error {
+func (k *Keychain) Set(ctx context.Context, acct providers.Account, ref string, value []byte) error {
 	kc, err := target(acct)
 	if err != nil {
 		return err
@@ -153,8 +153,8 @@ func (k *Keychain) Set(ctx context.Context, acct provider.Account, ref string, v
 	return nil
 }
 
-// Delete removes a secret; provider.ErrNotFound if it does not exist.
-func (k *Keychain) Delete(ctx context.Context, acct provider.Account, ref string) error {
+// Delete removes a secret; providers.ErrNotFound if it does not exist.
+func (k *Keychain) Delete(ctx context.Context, acct providers.Account, ref string) error {
 	kc, err := target(acct)
 	if err != nil {
 		return err
@@ -172,11 +172,11 @@ func (k *Keychain) Delete(ctx context.Context, acct provider.Account, ref string
 	if err := cmd.Run(); err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) && ee.ExitCode() == 44 {
-			return provider.ErrNotFound
+			return providers.ErrNotFound
 		}
 		return fmt.Errorf("security delete failed (%s)", exitText(err))
 	}
 	return nil
 }
 
-var _ provider.Storer = (*Keychain)(nil)
+var _ providers.Storer = (*Keychain)(nil)

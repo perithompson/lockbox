@@ -66,6 +66,8 @@ lockbox log --denied            # what was refused, and why (audit log)
 lockbox run -- sh -c 'curl -H "Authorization: Bearer $API_TOKEN" https://api.example.com/x'
 ```
 
+Settings (`--socket`, `--policy`, `--approved`, `--audit`) can also come from `LOCKBOX_*` environment variables or `~/.config/lockbox/config.{json,yaml,toml}`; `lockbox --help` lists everything and `lockbox completion` prints shell completions.
+
 Put `$API_TOKEN` in single quotes: secrets arrive only as environment variables, never on the command line. After editing the policy, run `lockbox reload`; a widening change waits for your `y` in the `unlock` terminal.
 
 No password manager? Use the macOS Keychain: give the secret `"provider": "keychain"` (see [ADR 0008](docs/adr/0008-keychain-via-security-tool.md)), then `lockbox env set api_token` stores it from a hidden terminal prompt, and `lockbox env import .env` moves a `.env` file in (it asks before deleting the file).
@@ -111,7 +113,7 @@ Early and in daily use by its author. Working: policy, `unlock`/`lock`/`reload`/
 
 ## Contributing
 
-Standard library only, no third-party modules. `go vet ./... && go test -race -count=1 ./...`. Read [AGENTS.md](AGENTS.md) for the invariants (secrets never printed or logged, policy belongs to the human, fail closed) before changing behaviour.
+The security-critical core (`internal/`, `providers/`) is standard library only; cobra and viper are confined to `cmd/lockbox` ([ADR 0010](docs/adr/0010-cobra-viper-and-providers-layout.md)). `go vet ./... && go test -race -count=1 ./...`. Read [AGENTS.md](AGENTS.md) for the invariants (secrets never printed or logged, policy belongs to the human, fail closed) before changing behaviour.
 
 ## License
 

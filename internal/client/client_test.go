@@ -16,13 +16,13 @@ import (
 	"github.com/perithompson/lockbox/internal/broker"
 	"github.com/perithompson/lockbox/internal/ident"
 	"github.com/perithompson/lockbox/internal/policy"
-	"github.com/perithompson/lockbox/internal/provider"
-	"github.com/perithompson/lockbox/internal/provider/command"
+	"github.com/perithompson/lockbox/providers"
+	"github.com/perithompson/lockbox/providers/command"
 )
 
 type fakeProv map[string]string
 
-func (f fakeProv) Get(_ context.Context, _ provider.Account, ref string) ([]byte, error) {
+func (f fakeProv) Get(_ context.Context, _ providers.Account, ref string) ([]byte, error) {
 	if v, ok := f[ref]; ok {
 		return []byte(v), nil
 	}
@@ -46,7 +46,7 @@ func setup(t *testing.T, project string, prov fakeProv, grants string) env {
 	return setupWith(t, project, prov, grants)
 }
 
-func setupWith(t *testing.T, project string, prov provider.Provider, grants string) env {
+func setupWith(t *testing.T, project string, prov providers.Provider, grants string) env {
 	t.Helper()
 	tmp, err := os.MkdirTemp("/tmp", "lbc")
 	if err != nil {
@@ -93,7 +93,7 @@ func setupWith(t *testing.T, project string, prov provider.Provider, grants stri
 	}
 	t.Cleanup(func() { ln.Close() })
 	srv := &broker.Server{Resolver: ident.NewResolver(p.Roots, p.RemoteAliases), Policy: p,
-		Providers: provider.Registry{"keychain": prov}}
+		Providers: providers.Registry{"keychain": prov}}
 	go srv.Serve(ln)
 	return env{sock: sock, sh: sh, tmp: tmp}
 }
@@ -292,7 +292,7 @@ type countProv struct {
 	err   error
 }
 
-func (c *countProv) Get(_ context.Context, _ provider.Account, ref string) ([]byte, error) {
+func (c *countProv) Get(_ context.Context, _ providers.Account, ref string) ([]byte, error) {
 	c.calls++
 	if c.err != nil {
 		return nil, c.err
@@ -354,7 +354,7 @@ func folderEnv(t *testing.T, vals map[string]string) (e env, folder string) {
 	}
 	t.Cleanup(func() { ln.Close() })
 	srv := &broker.Server{Resolver: ident.NewResolver(p.Roots, p.RemoteAliases), Policy: p,
-		Providers: provider.Registry{"keychain": fakeProv(vals)}}
+		Providers: providers.Registry{"keychain": fakeProv(vals)}}
 	go srv.Serve(ln)
 	return env{sock: sock, sh: sh, tmp: tmp}, folder
 }
@@ -425,7 +425,7 @@ func TestUnboundCommandServerForFolder(t *testing.T) {
 	}
 	t.Cleanup(func() { ln.Close() })
 	go (&broker.Server{Resolver: ident.NewResolver(p.Roots, p.RemoteAliases), Policy: p,
-		Providers: provider.Registry{"keychain": fakeProv{"tok": tokA}}}).Serve(ln)
+		Providers: providers.Registry{"keychain": fakeProv{"tok": tokA}}}).Serve(ln)
 	e := env{sock: sock, tmp: tmp}
 
 	if err := os.Chdir(folder); err != nil {
@@ -501,7 +501,7 @@ func TestCommandProviderEndToEnd(t *testing.T) {
 	}
 	t.Cleanup(func() { ln.Close() })
 	go (&broker.Server{Resolver: ident.NewResolver(p.Roots, p.RemoteAliases), Policy: p,
-		Providers: provider.Registry{"command": &command.Command{}}}).Serve(ln)
+		Providers: providers.Registry{"command": &command.Command{}}}).Serve(ln)
 	if err := os.Chdir(folder); err != nil {
 		t.Fatal(err)
 	}

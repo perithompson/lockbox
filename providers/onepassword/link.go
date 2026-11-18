@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/perithompson/lockbox/internal/provider"
+	"github.com/perithompson/lockbox/providers"
 )
 
 var (
@@ -94,7 +94,7 @@ type Field struct {
 // ListFields runs `op item get` and returns labels, types and sections only.
 // The values are decoded into nothing (the struct has no value field) and the
 // raw output is dropped when this returns.
-func (o *OnePassword) ListFields(ctx context.Context, acct provider.Account, vault, item string) ([]Field, error) {
+func (o *OnePassword) ListFields(ctx context.Context, acct providers.Account, vault, item string) ([]Field, error) {
 	if err := checkAccount(acct); err != nil {
 		return nil, err
 	}

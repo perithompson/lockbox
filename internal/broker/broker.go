@@ -21,8 +21,8 @@ import (
 	"github.com/perithompson/lockbox/internal/peer"
 	"github.com/perithompson/lockbox/internal/policy"
 	"github.com/perithompson/lockbox/internal/procinfo"
-	"github.com/perithompson/lockbox/internal/provider"
 	"github.com/perithompson/lockbox/internal/wire"
+	"github.com/perithompson/lockbox/providers"
 )
 
 // Request is the strict client frame. Hint is display-only. For op "launch",
@@ -73,7 +73,7 @@ type Server struct {
 	Audit *audit.Logger
 	// ChainFn overrides how the caller's parent chain is read (tests).
 	ChainFn   func(pid int) []audit.Proc
-	Providers provider.Registry // nil: no providers implemented yet
+	Providers providers.Registry // nil: no providers implemented yet
 	Log       io.Writer
 	Cache     *cache.Cache // nil: created on first use
 	ln        *net.UnixListener
@@ -420,7 +420,7 @@ func (s *Server) fetch(pol *policy.Policy, secName string, a *auditCtx) (string,
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	b, err := prov.Get(ctx, provider.Account{Alias: sec.Account, Kind: acc.Kind, ID: acc.ID}, sec.ProviderRef())
+	b, err := prov.Get(ctx, providers.Account{Alias: sec.Account, Kind: acc.Kind, ID: acc.ID}, sec.ProviderRef())
 	if err != nil {
 		s.logf("fetch secret=%s provider=%s account=%s failed: %v", secName, sec.Provider, sec.Account, err)
 		ev("provider_failure", "failed", "provider error") // never the error text: it could name items

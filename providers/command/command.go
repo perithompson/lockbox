@@ -24,7 +24,7 @@ import (
 	"time"
 
 	"github.com/perithompson/lockbox/internal/launchenv"
-	"github.com/perithompson/lockbox/internal/provider"
+	"github.com/perithompson/lockbox/providers"
 )
 
 const (
@@ -101,7 +101,7 @@ func (l *limited) Write(p []byte) (int, error) {
 }
 
 // Get runs the recipe in ref and returns its stdout minus one trailing newline.
-func (c *Command) Get(ctx context.Context, _ provider.Account, ref string) ([]byte, error) {
+func (c *Command) Get(ctx context.Context, _ providers.Account, ref string) ([]byte, error) {
 	var spec Spec
 	dec := json.NewDecoder(strings.NewReader(ref))
 	dec.DisallowUnknownFields()
@@ -150,4 +150,4 @@ func (c *Command) Get(ctx context.Context, _ provider.Account, ref string) ([]by
 	return append([]byte(nil), v...), nil
 }
 
-var _ provider.Provider = (*Command)(nil)
+var _ providers.Provider = (*Command)(nil)

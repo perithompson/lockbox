@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -16,32 +15,34 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	"github.com/perithompson/lockbox/internal/envfile"
 	"github.com/perithompson/lockbox/internal/policy"
-	"github.com/perithompson/lockbox/internal/provider"
-	"github.com/perithompson/lockbox/internal/provider/keychain"
+	"github.com/perithompson/lockbox/providers"
+	"github.com/perithompson/lockbox/providers/keychain"
 )
 
 // envDeps are the pieces `lockbox env` needs, injectable for tests.
 type envDeps struct {
 	pol    *policy.Policy
-	store  provider.Storer
+	store  providers.Storer
 	secret func(prompt string) ([]byte, error) // hidden input from the terminal
 	line   func(prompt string) (string, error) // visible input from the terminal
 	out    io.Writer
 }
 
 // keychainSecret resolves a policy secret name to its keychain account and item.
-func (d *envDeps) keychainSecret(name string) (provider.Account, string, error) {
+func (d *envDeps) keychainSecret(name string) (providers.Account, string, error) {
 	sec, ok := d.pol.Secrets[name]
 	if !ok {
-		return provider.Account{}, "", fmt.Errorf("%q is not a secret in the policy", name)
+		return providers.Account{}, "", fmt.Errorf("%q is not a secret in the policy", name)
 	}
 	if sec.Provider != "keychain" {
-		return provider.Account{}, "", fmt.Errorf("%q is stored by %s, not the keychain", name, sec.Provider)
+		return providers.Account{}, "", fmt.Errorf("%q is stored by %s, not the keychain", name, sec.Provider)
 	}
 	acc := d.pol.Accounts[sec.Account]
-	return provider.Account{Alias: sec.Account, Kind: acc.Kind, ID: acc.ID}, sec.Ref, nil
+	return providers.Account{Alias: sec.Account, Kind: acc.Kind, ID: acc.ID}, sec.Ref, nil
 }
 
 func (d *envDeps) runSet(name string) error {
@@ -85,7 +86,7 @@ func (d *envDeps) runDelete(name string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	switch err := d.store.Delete(ctx, acct, ref); {
-	case errors.Is(err, provider.ErrNotFound):
+	case errors.Is(err, providers.ErrNotFound):
 		fmt.Fprintf(d.out, "%s was not in the keychain\n", name)
 	case err != nil:
 		return err
@@ -223,52 +224,38 @@ func readVisible(prompt string) (string, error) {
 	return strings.TrimRight(l, "\r\n"), nil
 }
 
-func envCmd(args []string) {
-	if len(args) == 0 {
-		usage()
+func newEnvCmd() *cobra.Command {
+	root := &cobra.Command{
+		Use:   "env",
+		Short: "Manage keychain secrets (macOS); values are only ever typed at the terminal",
 	}
-	sub, rest := args[0], args[1:]
-	fs := flag.NewFlagSet("env "+sub, flag.ExitOnError)
-	pol := fs.String("policy", "", "policy file (default ~/.config/lockbox/policy.json)")
-	// accept the NAME/FILE operand before or after the flags
-	operand := ""
-	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
-		operand, rest = rest[0], rest[1:]
-	}
-	fs.Parse(rest)
-	if operand == "" {
-		operand = fs.Arg(0)
-	}
-	if operand == "" {
-		usage()
-	}
-	if runtime.GOOS != "darwin" {
-		fatal("the keychain provider is only available on macOS")
-	}
-	path := *pol
-	if path == "" {
-		h, err := os.UserHomeDir()
-		if err != nil {
-			fatal(err.Error())
+	mk := func(use, short, operand string, run func(*envDeps, string) error) *cobra.Command {
+		c := &cobra.Command{
+			Use:   use,
+			Short: short,
+			Args:  exactArgs(1, operand),
+			RunE: func(_ *cobra.Command, args []string) error {
+				if runtime.GOOS != "darwin" {
+					return errors.New("the keychain provider is only available on macOS")
+				}
+				p, err := policy.Load(setting("policy"))
+				if err != nil {
+					return err
+				}
+				d := &envDeps{pol: p, store: &keychain.Keychain{}, secret: readHidden, line: readVisible, out: os.Stdout}
+				return run(d, args[0])
+			},
 		}
-		path = h + "/.config/lockbox/policy.json"
+		settingFlag(c, "policy", "policy file (default ~/.config/lockbox/policy.json)")
+		return c
 	}
-	p, err := policy.Load(path)
-	if err != nil {
-		fatal(err.Error())
-	}
-	d := &envDeps{pol: p, store: &keychain.Keychain{}, secret: readHidden, line: readVisible, out: os.Stdout}
-	switch sub {
-	case "set":
-		err = d.runSet(operand)
-	case "delete":
-		err = d.runDelete(operand)
-	case "import":
-		err = d.runImport(operand)
-	default:
-		usage()
-	}
-	if err != nil {
-		fatal(err.Error())
-	}
+	root.AddCommand(
+		mk("set NAME", "Store a secret from a hidden terminal prompt (typed twice)", "a secret name from the policy",
+			func(d *envDeps, n string) error { return d.runSet(n) }),
+		mk("import FILE", "Store the keys of a .env file that are keychain secrets in the policy", "a .env file",
+			func(d *envDeps, f string) error { return d.runImport(f) }),
+		mk("delete NAME", "Delete a secret from the keychain (asks first)", "a secret name from the policy",
+			func(d *envDeps, n string) error { return d.runDelete(n) }),
+	)
+	return root
 }
