@@ -16,7 +16,7 @@ A local, policy-gated secret broker for coding agents and MCP servers. Go, stand
 - Parse every input strictly (unknown and duplicate keys rejected).
 
 ## Layout
-`cmd/lockbox` is the CLI (`unlock`, `lock`, `reload`, `run`, `explain`, `policy`). `internal/`: `policy` (load, `Decide`, `Diff`), `broker` (socket server, launch, reload), `client` (`run`, `explain`), `ident` (caller to project), `provider/onepassword`, `cache`, `redact`, `launchenv`, `proxy`, `stub`, `approved`, `wire`, `peer`. `skills/lockbox-policy` is the agent skill; `docs/` holds the design, ADRs and proposals.
+`cmd/lockbox` is the CLI (`unlock`, `lock`, `reload`, `run`, `explain`, `policy`). `internal/`: `policy` (load, `Decide`, `Diff`), `broker` (socket server, launch, reload), `client` (`run`, `explain`), `ident` (caller to project), `provider/onepassword`, `cache`, `redact`, `launchenv`, `proxy`, `stub`, `approved`, `wire`, `peer`. `skills/lockbox-policy` is the agent skill; `docs/` holds the design, ADRs and proposals; `demo/` re-records the README GIF (`demo/record.sh`, fake secrets in a throwaway HOME).
 
 ## Working here
 - Record a hard-to-reverse, surprising decision as the next ADR in `docs/adr/`; keep `docs/design.md` status and open questions current.

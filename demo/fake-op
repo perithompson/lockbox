@@ -1,0 +1,9 @@
+#!/bin/sh
+# Demo-only stand-in for the 1Password CLI. It never talks to 1Password and
+# only ever returns the fake value below.
+case "$1" in
+  vault)  echo '[]' ;;
+  whoami) echo 'demo' ;;
+  read)   printf '%s' 'demo_live_9f8a7b6c5d4e3f2a1b0c' ;;
+  *)      exit 1 ;;
+esac
