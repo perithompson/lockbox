@@ -1,6 +1,8 @@
 package policy
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"sort"
 	"strings"
@@ -33,6 +35,39 @@ func SafeText(s string) string {
 	return s
 }
 
+// show renders a policy value for the approval text. Unlike SafeText it never
+// truncates: the human must see exactly what will run. Load-time validation
+// guarantees every displayed value is printable and bounded, so nothing is
+// replaced or cut here in practice.
+func show(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsPrint(r) {
+			return r
+		}
+		return '?'
+	}, s)
+}
+
+// key builds an unambiguous map key from parts by length-prefixing each one,
+// so different tuples can never collapse into the same string.
+func key(parts ...string) string {
+	var b strings.Builder
+	for _, p := range parts {
+		fmt.Fprintf(&b, "%d:%s|", len(p), p)
+	}
+	return b.String()
+}
+
+// shortID is a short digest of text, shown beside long items so two similar
+// looking commands can be told apart.
+func shortID(parts []string) string {
+	h := sha256.New()
+	for _, p := range parts {
+		fmt.Fprintf(h, "%d:%s", len(p), p)
+	}
+	return hex.EncodeToString(h.Sum(nil))[:8]
+}
+
 // capabilities flattens a policy into comparable items: key -> display text.
 // Only servers, secrets and accounts that some grant uses are included, so
 // adding an unused definition is not a widening.
@@ -42,11 +77,10 @@ func (p *Policy) capabilities(skip map[string]bool) map[string]string {
 	addGrants := func(kind, scope string, grants []Grant) {
 		for _, g := range grants {
 			usedServers[g.Server] = true
-			base := kind + ":" + scope + ":" + g.Server
-			m["grant:"+base] = fmt.Sprintf("%s %s may launch server %s", kind, SafeText(scope), SafeText(g.Server))
+			m[key("grant", kind, scope, g.Server)] = fmt.Sprintf("%s %s may launch server %s", kind, show(scope), show(g.Server))
 			for v, sec := range g.Env {
 				usedSecrets[sec] = true
-				m["env:"+base+":"+v+"="+sec] = fmt.Sprintf("%s %s / %s: %s <- secret %s", kind, SafeText(scope), SafeText(g.Server), SafeText(v), SafeText(sec))
+				m[key("env", kind, scope, g.Server, v, sec)] = fmt.Sprintf("%s %s / %s: %s <- secret %s", kind, show(scope), show(g.Server), show(v), show(sec))
 			}
 		}
 	}
@@ -62,13 +96,16 @@ func (p *Policy) capabilities(skip map[string]bool) map[string]string {
 		}
 		s := p.Servers[name]
 		args := "any"
+		argv := []string{"any"}
 		if !s.Args.Any {
 			args = "[" + strings.Join(s.Args.Prefix, " ") + "]"
+			argv = s.Args.Prefix
 		}
 		inh := append([]string(nil), s.Inherit...)
 		sort.Strings(inh)
-		def := fmt.Sprintf("%s|%s|%s|inherit=%s", s.Kind, s.Executable, args, strings.Join(inh, ","))
-		m["server:"+name+":"+def] = fmt.Sprintf("server %s = %s %s args %s inherit [%s]", SafeText(name), SafeText(s.Kind), SafeText(s.Executable), SafeText(args), SafeText(strings.Join(inh, ",")))
+		parts := append([]string{"server", name, s.Kind, s.Executable, fmt.Sprint(s.Args.Any), fmt.Sprint(len(argv))}, argv...)
+		parts = append(parts, inh...)
+		m[key(parts...)] = fmt.Sprintf("server %s = %s %s args %s inherit [%s]", show(name), show(s.Kind), show(s.Executable), show(args), show(strings.Join(inh, ",")))
 	}
 	usedAccounts := map[string]bool{}
 	for name := range usedSecrets {
@@ -77,23 +114,25 @@ func (p *Policy) capabilities(skip map[string]bool) map[string]string {
 			// Show exactly what would be executed: the human approves a program run.
 			inh := append([]string(nil), s.Inherit...)
 			sort.Strings(inh)
-			key := strings.Join(s.Command, "\x00") + "|" + strings.Join(inh, ",") + "|" + s.Timeout
-			m["secret:"+name+":command|"+key] = fmt.Sprintf("secret %s RUNS: %s (inherit [%s], timeout %s)", SafeText(name),
-				SafeText(strings.Join(s.Command, " ")), SafeText(strings.Join(inh, ",")), SafeText(orDefault(s.Timeout)))
+			parts := append([]string{"secret", name, "command", fmt.Sprint(len(s.Command))}, s.Command...)
+			parts = append(parts, inh...)
+			parts = append(parts, s.Timeout)
+			m[key(parts...)] = fmt.Sprintf("secret %s RUNS: %s (%d args, id %s, inherit [%s], timeout %s)", show(name),
+				show(strings.Join(s.Command, " ")), len(s.Command), shortID(s.Command), show(strings.Join(inh, ",")), show(orDefault(s.Timeout)))
 			continue
 		}
 		usedAccounts[s.Account] = true
-		m["secret:"+name+":"+s.Provider+"|"+s.Account+"|"+s.Ref] = fmt.Sprintf("secret %s = %s account %s (reference changed or new)", SafeText(name), SafeText(s.Provider), SafeText(s.Account))
+		m[key("secret", name, s.Provider, s.Account, s.Ref)] = fmt.Sprintf("secret %s = %s account %s (reference changed or new)", show(name), show(s.Provider), show(s.Account))
 	}
 	for alias := range usedAccounts {
 		a := p.Accounts[alias]
-		m["account:"+alias+":"+a.Provider+"|"+a.Kind+"|"+a.ID] = fmt.Sprintf("account %s = %s %s id %s", SafeText(alias), SafeText(a.Provider), SafeText(a.Kind), SafeText(a.ID))
+		m[key("account", alias, a.Provider, a.Kind, a.ID)] = fmt.Sprintf("account %s = %s %s id %s", show(alias), show(a.Provider), show(a.Kind), show(a.ID))
 	}
 	for _, r := range p.Roots {
-		m["root:"+r] = "checkout root " + SafeText(r)
+		m[key("root", r)] = "checkout root " + show(r)
 	}
 	for k, v := range p.RemoteAliases {
-		m["alias:"+k+"="+v] = fmt.Sprintf("remote alias %s -> %s", SafeText(k), SafeText(v))
+		m[key("alias", k, v)] = fmt.Sprintf("remote alias %s -> %s", show(k), show(v))
 	}
 	return m
 }
@@ -149,7 +188,7 @@ func Diff(old, new *Policy) Changes {
 	for name, ns := range new.Servers {
 		if os_, ok := old.Servers[name]; ok && serverNarrower(os_, ns) {
 			skip[name] = true
-			c.Narrowed = append(c.Narrowed, "- server "+SafeText(name)+" is more restricted than before")
+			c.Narrowed = append(c.Narrowed, "- server "+show(name)+" is more restricted than before")
 		}
 	}
 	o, n := old.capabilities(skip), new.capabilities(skip)
@@ -190,9 +229,9 @@ func Diff(old, new *Policy) Changes {
 		a, b := ttlSpan(old.TTLFor(name)), ttlSpan(new.TTLFor(name))
 		switch {
 		case b > a:
-			c.Widened = append(c.Widened, fmt.Sprintf("+ secret %s stays cached longer (ttl %s -> %s)", SafeText(name), ttlText(old.TTLFor(name)), ttlText(new.TTLFor(name))))
+			c.Widened = append(c.Widened, fmt.Sprintf("+ secret %s stays cached longer (ttl %s -> %s)", show(name), ttlText(old.TTLFor(name)), ttlText(new.TTLFor(name))))
 		case b < a:
-			c.Narrowed = append(c.Narrowed, fmt.Sprintf("- secret %s cached for less time (ttl %s -> %s)", SafeText(name), ttlText(old.TTLFor(name)), ttlText(new.TTLFor(name))))
+			c.Narrowed = append(c.Narrowed, fmt.Sprintf("- secret %s cached for less time (ttl %s -> %s)", show(name), ttlText(old.TTLFor(name)), ttlText(new.TTLFor(name))))
 		}
 	}
 	sort.Strings(c.Widened)

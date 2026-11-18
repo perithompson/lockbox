@@ -14,6 +14,8 @@ A local, policy-gated secret broker for coding agents and MCP servers. Go, stand
 - Deny by default and fail closed: a failed fetch, output filter or approval stops the launch.
 - Caller identity comes from kernel-supplied peer credentials; client-sent fields are display hints.
 - Parse every input strictly (unknown and duplicate keys rejected).
+- Approval text shows exactly what will run: never truncated, never rewritten. Anything displayed in it is validated at load as printable and bounded (`internal/policy/load.go`), and diff keys are length-prefixed tuples, never joined strings.
+- Client-derived strings reach the Broker log only through `%q`/`clip`, and audit fields are bounded; the log is the terminal where approvals happen.
 - The audit `Event` type carries names only; add a field only if it can never hold a value, reference or argument.
 
 ## Layout

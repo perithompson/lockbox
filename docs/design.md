@@ -197,3 +197,13 @@ New open questions:
 
 ## CLI and layout (user decision, ADR 0010)
 The CLI is cobra (flags, help, completion, `--version`; usage errors exit 64; `run` stops flag parsing at the first non-flag argument) with viper for four path settings only (`socket`, `policy`, `approved`, `audit`): flag, then `LOCKBOX_*` environment, then an optional strict config file, then the default. The policy is still read only by `policy.Load`. Providers moved to a top-level `providers/` (interface and registry plus one package per backend). Third-party modules are confined to `cmd/lockbox` and `internal/depcheck` fails the build otherwise. Earlier sections that say "standard library only" describe the core. A vulnerability scan of the new dependencies was not run.
+
+## Security review follow-up (fixes H-3, M-1, M-2 and part of M-5)
+A security review (report kept locally in `security_report/`, not committed) found three High and six Medium issues. Fixed so far:
+- **H-3 (approval text hid part of a command):** approval lines are never truncated. Load-time validation requires every displayed value (names, paths, references, command elements) to be printable and bounded (names 128 bytes, paths 512, a whole command line 512) so what is shown is exactly what runs; a `command` line also shows its argument count and a short id.
+- **M-1 (diff keys could collide):** diff items are keyed by length-prefixed tuples. A pairwise property test covers ambiguous names such as `s:A` with `/x` versus `A` with `/x:s`.
+- **M-2 (log injection into the unlock terminal):** the display-only `hint` is no longer logged and client-derived strings go through `%q` and a length cap.
+- **M-5 (audit flooding), partly:** the audit `exe` field is capped at 256 bytes. Rate limiting and coalescing denials are still open.
+- **Dependencies:** `golang.org/x/text` v0.41.0 and `x/sys` v0.44.0 clear all three `govulncheck` findings; the minimum Go version is now 1.25.
+
+Still open (see the review): H-1 (project identity from an agent-writable `.git/config`), H-2 (values released to any caller that passes identity), M-3 (writable terminal device), M-4 (unauthenticated `lock`/`reload`), M-5 (rate limiting), M-6 (client trusts the Broker), and the Low items.

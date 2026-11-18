@@ -1,0 +1,12 @@
+# build output
+/lockbox
+/dist/
+
+# local state and review output: never commit
+/security_report/
+/policy.json
+.env
+.env.*
+!.env.example
+*.keychain-db
+.DS_Store

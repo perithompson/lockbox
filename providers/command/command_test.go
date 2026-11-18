@@ -134,6 +134,9 @@ func TestSpecValidationAndStrictDecode(t *testing.T) {
 		{Command: []string{"/bin/true"}, Inherit: []string{"1BAD"}},
 		{Command: []string{"/bin/true"}, Timeout: time.Hour},
 		{Command: append([]string{"/bin/true"}, make([]string, 40)...)},
+		{Command: []string{"/bin/true", "a\x1b[2Kb"}},              // control character
+		{Command: []string{"/bin/true", "a\u202eb"}},               // bidirectional override
+		{Command: []string{"/bin/true", strings.Repeat("x", 600)}}, // longer than the displayable line
 	}
 	for i, s := range bad {
 		if err := s.Validate(); err == nil {

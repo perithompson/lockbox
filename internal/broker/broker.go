@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/perithompson/lockbox/internal/audit"
 	"github.com/perithompson/lockbox/internal/cache"
@@ -84,6 +85,17 @@ type Server struct {
 	polOnce  sync.Once
 	pol      atomic.Pointer[policy.Policy]
 	reloadMu sync.Mutex // one reload (and approval prompt) at a time
+}
+
+// clip bounds a client-controlled string (by bytes, on a rune boundary).
+func clip(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	for max > 0 && !utf8.RuneStart(s[max]) {
+		max--
+	}
+	return s[:max] + "…"
 }
 
 // auditCtx carries what the audit events of one launch share.
@@ -261,7 +273,10 @@ func (s *Server) identify(pid int, req Request) Response {
 	} else {
 		resp.OK = true
 	}
-	s.logf("identify pid=%d cwd=%q remote=%q root_ok=%v ok=%v hint=%v", pid, res.Cwd, res.Remote, res.RootOK, resp.OK, req.Hint)
+	// req.Hint is display-only and client-controlled: it is not logged. Every
+	// client-derived value that is logged goes through %q or clip, because the
+	// Broker log is the terminal where approval prompts appear.
+	s.logf("identify pid=%d cwd=%q remote=%q root_ok=%v ok=%v", pid, res.Cwd, res.Remote, res.RootOK, resp.OK)
 	return resp
 }
 
@@ -293,7 +308,7 @@ func (s *Server) caller(pid int, pol *policy.Policy) (policy.Caller, Response, b
 }
 
 func (s *Server) launch(pid int, req Request) Response {
-	a := &auditCtx{pid: pid, exe: req.Exe}
+	a := &auditCtx{pid: pid, exe: clip(req.Exe, 256)} // client-controlled: bounded so it cannot flood the audit log
 	if s.Audit != nil {
 		a.chain = s.chain(pid)
 	}
@@ -336,7 +351,7 @@ func (s *Server) launchInner(pid int, req Request, a *auditCtx) Response {
 	}
 	matches := pol.MatchServers(req.Exe, req.Args)
 	if len(matches) == 0 {
-		s.logf("launch pid=%d caller=%q denied: no matching server definition exe=%s", pid, caller.Label(), req.Exe)
+		s.logf("launch pid=%d caller=%q denied: no matching server definition exe=%q", pid, caller.Label(), clip(req.Exe, 200))
 		return denied("this command is not a known server definition (executable or arguments do not match policy)")
 	}
 	var name string

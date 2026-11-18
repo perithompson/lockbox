@@ -22,6 +22,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/perithompson/lockbox/internal/launchenv"
 	"github.com/perithompson/lockbox/providers"
@@ -35,6 +36,9 @@ const (
 	MaxOutput = 1 << 20
 	maxArgs   = 32
 	maxArgLen = 1024
+	// MaxCommandText bounds the whole command line (arguments joined by
+	// spaces) so the approval prompt can always show it in full.
+	MaxCommandText = 512
 )
 
 var envNameRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -59,6 +63,14 @@ func (s Spec) Validate() error {
 		if len(a) > maxArgLen || strings.ContainsAny(a, "\x00\n\r") {
 			return errors.New("command elements must be single-line text under 1024 bytes")
 		}
+		for _, r := range a {
+			if !unicode.IsPrint(r) {
+				return errors.New("command elements may contain only printable characters (what you approve must be exactly what runs)")
+			}
+		}
+	}
+	if n := len(strings.Join(s.Command, " ")); n > MaxCommandText {
+		return fmt.Errorf("the command line is %d bytes; the limit is %d so the approval prompt can show all of it", n, MaxCommandText)
 	}
 	for _, n := range s.Inherit {
 		if !envNameRE.MatchString(n) || strings.HasPrefix(n, "OP_") {

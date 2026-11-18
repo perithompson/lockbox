@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/perithompson/lockbox/providers/command"
 	"github.com/perithompson/lockbox/providers/keychain"
@@ -128,9 +129,77 @@ func sortedKeys[V any](m map[string]V) []string {
 	return ks
 }
 
+// Limits that keep every value shown in an approval prompt short enough to
+// display in full.
+const (
+	maxNameLen = 128
+	maxPathLen = 512
+)
+
+// plain reports whether s is printable text within max bytes: what the
+// approval prompt shows is then exactly what the policy contains.
+func plain(s string, max int) bool {
+	if len(s) > max {
+		return false
+	}
+	for _, r := range s {
+		if !unicode.IsPrint(r) {
+			return false
+		}
+	}
+	return true
+}
+
 func (p *Policy) validate() error {
 	var errs []string
 	bad := func(f string, a ...any) { errs = append(errs, fmt.Sprintf(f, a...)) }
+	// Names, paths and references appear in approval prompts and must be exact.
+	checkText := func(where, s string, max int) {
+		if !plain(s, max) {
+			bad("%s: must be printable text of at most %d bytes (it is shown in approval prompts)", where, max)
+		}
+	}
+	for n, a := range p.Accounts {
+		checkText("accounts."+n, n, maxNameLen)
+		checkText("accounts."+n+".kind", a.Kind, maxNameLen)
+		checkText("accounts."+n+".id", a.ID, maxPathLen)
+	}
+	for n, sec := range p.Secrets {
+		checkText("secrets."+n, n, maxNameLen)
+		checkText("secrets."+n+".account", sec.Account, maxNameLen)
+		checkText("secrets."+n+".ref", sec.Ref, maxPathLen)
+	}
+	for n, sv := range p.Servers {
+		checkText("servers."+n, n, maxNameLen)
+		checkText("servers."+n+".executable", sv.Executable, maxPathLen)
+		total := 0
+		for _, a := range sv.Args.Prefix {
+			checkText("servers."+n+".args", a, maxPathLen)
+			total += len(a) + 1
+		}
+		if total > maxPathLen {
+			bad("servers.%s.args: the argument prefix is longer than %d bytes", n, maxPathLen)
+		}
+	}
+	for _, r := range p.Roots {
+		checkText("roots", r, maxPathLen)
+	}
+	for k, v := range p.RemoteAliases {
+		checkText("remote_aliases", k, maxNameLen)
+		checkText("remote_aliases."+k, v, maxNameLen)
+	}
+	for k, gs := range p.Projects {
+		checkText("projects", k, maxPathLen)
+		for _, g := range gs {
+			checkText("projects."+k+".server", g.Server, maxNameLen)
+		}
+	}
+	for k, gs := range p.Folders {
+		checkText("folders", k, maxPathLen)
+		for _, g := range gs {
+			checkText("folders."+k+".server", g.Server, maxNameLen)
+		}
+	}
 
 	for _, name := range sortedKeys(p.Accounts) {
 		a := p.Accounts[name]
