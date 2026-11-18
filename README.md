@@ -68,6 +68,8 @@ lockbox run -- sh -c 'curl -H "Authorization: Bearer $API_TOKEN" https://api.exa
 
 Put `$API_TOKEN` in single quotes: secrets arrive only as environment variables, never on the command line. After editing the policy, run `lockbox reload`; a widening change waits for your `y` in the `unlock` terminal.
 
+No password manager? Use the macOS Keychain: give the secret `"provider": "keychain"` (see [ADR 0008](docs/adr/0008-keychain-via-security-tool.md)), then `lockbox env set api_token` stores it from a hidden terminal prompt, and `lockbox env import .env` moves a `.env` file in (it asks before deleting the file).
+
 Have a 1Password item link? `lockbox policy from-link '<link>' --alias work --secret api_token --list-fields` lists the item's field labels (never values) and prints the policy snippet to paste.
 
 ### MCP servers
@@ -93,7 +95,7 @@ Lockbox is a **guardrail, not a boundary against malware running as you** ([ADR 
 
 ## Status
 
-Early and in daily use by its author. Working: policy, `unlock`/`lock`/`reload`/`run`/`explain`, 1Password provider (desktop app), TTL cache, exact-folder and project grants, approved-policy record, MCP stub, audit log with `lockbox log`. Planned: Keychain, environment-capture and command providers, `doctor`, request queue, release packaging. See [docs/design.md](docs/design.md) for status and open questions.
+Early and in daily use by its author. Working: policy, `unlock`/`lock`/`reload`/`run`/`explain`, 1Password provider (desktop app), macOS Keychain provider with `lockbox env set/import/delete`, TTL cache, exact-folder and project grants, approved-policy record, MCP stub, audit log with `lockbox log`. Planned: environment-capture and command providers, `doctor`, request queue, release packaging. See [docs/design.md](docs/design.md) for status and open questions.
 
 ## Docs
 

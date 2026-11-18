@@ -35,7 +35,7 @@ func TestDiffClassification(t *testing.T) {
 		{"server args widened to any", [2]string{`"args": ["--stdio"]`, `"args": "any"`}, true, true, "args any"},
 		{"server inherit added", [2]string{`"inherit": ["HTTPS_PROXY"]`, `"inherit": ["HTTPS_PROXY", "AWS_SECRET_ACCESS_KEY"]`}, true, true, "AWS_SECRET_ACCESS_KEY"},
 		{"secret ref repointed", [2]string{`"ref": "gh-token"`, `"ref": "other-token"`}, true, true, "secret gh"},
-		{"account id changed", [2]string{`"id": "login"`, `"id": "other"`}, true, true, "account local"},
+		{"account repointed", [2]string{`"kind": "login", "id": "login"`, `"kind": "file", "id": "/tmp/other.keychain-db"`}, true, true, "account local"},
 		{"ttl longer", [2]string{`"ref": "p"`, `"ref": "p", "ttl": "24h"`}, true, false, "stays cached longer"},
 		{"ttl shorter", [2]string{`"ref": "p"`, `"ref": "p", "ttl": "5m"`}, false, true, "less time"},
 		{"ttl until-lock", [2]string{`"ref": "p"`, `"ref": "p", "ttl": "until-lock"`}, true, false, "until-lock"},

@@ -30,6 +30,10 @@ Done when `lockbox explain` run in the target place lists the new env var names 
 
 Secret values stay out of this conversation: list labels with `--list-fields`, and read values only inside lockbox.
 
+## Add a secret that lives in the macOS Keychain
+
+Give the secret `"provider": "keychain"` with an account `{"provider": "keychain", "kind": "login", "id": "login"}` (or `"kind": "file"` and an absolute keychain file as `id`), and a `ref` that is the item name (letters, digits, `.`, `_`, `-`). Then the user runs `lockbox env set <secret name>` (hidden prompt, typed twice) or `lockbox env import <.env file>` (keys must equal secret names; it offers to delete the file only after everything was stored). Values are entered only at the user's terminal: never ask for one in the conversation, and never run these commands for them.
+
 ## Policy shapes
 
 ```json

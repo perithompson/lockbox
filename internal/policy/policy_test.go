@@ -217,3 +217,26 @@ func TestDiffExecutableAnyIsWidening(t *testing.T) {
 		t.Errorf("binding a server must not need approval: %+v", back)
 	}
 }
+
+func TestKeychainValidation(t *testing.T) {
+	ok := `{"accounts": {"kc": {"provider": "keychain", "kind": "file", "id": "/tmp/my keychain.keychain-db"},
+                       "login": {"provider": "keychain", "kind": "login", "id": "login"}},
+         "secrets": {"a": {"provider": "keychain", "account": "kc", "ref": "My_secret-1.v2"}}}`
+	if _, err := Parse([]byte(ok)); err != nil {
+		t.Fatalf("valid keychain policy rejected: %v", err)
+	}
+	for name, edit := range map[string][2]string{
+		"login with other id": {`"kind": "login", "id": "login"`, `"kind": "login", "id": "other"`},
+		"file relative":       {`"/tmp/my keychain.keychain-db"`, `"relative.keychain-db"`},
+		"file with quote":     {`"/tmp/my keychain.keychain-db"`, `"/tmp/a\"b"`},
+		"file with backslash": {`"/tmp/my keychain.keychain-db"`, `"/tmp/a\\b"`},
+		"unknown kind":        {`"kind": "file"`, `"kind": "icloud"`},
+		"ref with space":      {`"My_secret-1.v2"`, `"my secret"`},
+		"ref with slash":      {`"My_secret-1.v2"`, `"a/b"`},
+		"ref empty":           {`"My_secret-1.v2"`, `""`},
+	} {
+		if _, err := Parse([]byte(strings.Replace(ok, edit[0], edit[1], 1))); err == nil {
+			t.Errorf("%s: expected an error", name)
+		}
+	}
+}

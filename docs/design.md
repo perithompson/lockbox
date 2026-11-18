@@ -60,8 +60,8 @@ Platforms macOS + Linux; one Broker per user; module path `github.com/perithomps
 
 ## Open questions
 Items the brief leaves unclear or in tension; none are decided here.
-1. **cgo vs. "single binary, stdlib only" and cross-platform releases.** The Keychain write path may need cgo, which complicates macOS arm64/amd64 + Linux release builds. The alternative (interactive `security` prompt) is noted in the brief but not chosen.
-2. **Linux local provider.** Keychain is macOS-only and the command provider comes last, so Linux has no local secret store until slice 6 (only capture/1Password).
+1. ~~**cgo vs. "single binary, stdlib only" and cross-platform releases.**~~ **Resolved for now** (ADR 0008): the Keychain provider drives `/usr/bin/security` with no cgo. A cgo/Security-framework version (an ACL trusting only the lockbox binary) remains a future option.
+2. **Linux local provider.** Keychain is macOS-only and the command provider is not built, so Linux has no local secret store yet (only 1Password).
 3. ~~What "local approval" means~~ **Resolved** (see Decisions since bootstrap).
 4. **Request approval to policy.** The brief says requests are approved "through the reload-style diff flow" but not whether approving edits `policy.json` itself or a separate overlay file.
 5. **"Resolved executable" verification**: path only, or also a content hash? (ADR 0002.)
@@ -174,3 +174,14 @@ New open questions:
 
 ## Guarding the policy and state files (skill guidance; `doctor` to check)
 `skills/lockbox-policy/SKILL.md` suggests Claude Code deny rules for `~/.config/lockbox/**` and `~/.lockbox/**` (`Read` and `Edit`, `~/` prefix), plus convenience Bash rules for `lockbox reload` and `op`. Facts taken from the Claude Code permissions and sandboxing docs, checked once and not tested here: `Edit` covers Write and NotebookEdit; a leading `/` is relative to the settings file; deny beats allow across scopes; Read/Edit rules cover some Bash file commands and redirections but not scripts that open files themselves; a Bash deny is not a boundary; `sandbox.filesystem.denyRead`/`denyWrite` give OS enforcement for shell commands only. The planned `doctor` should check that these rules (and the sandbox settings) are present and suggest them without writing them. Still unverified: `**` versus `*` semantics beyond "gitignore", and sandbox `denyRead` behaviour on macOS. A hard guarantee needs root-owned files or running the Broker as another OS user.
+
+## Keychain provider (implemented, ADR 0008)
+`internal/provider/keychain` (no cgo) and `lockbox env set|import|delete`. Accounts: `{"provider":"keychain","kind":"login","id":"login"}` or `{"kind":"file","id":"/abs/path.keychain-db"}`; a secret's `ref` is the item name (service `lockbox`). The optional `provider.Storer` capability (Set/Delete) is what 1Password does not have. `unlock` registers the provider when the policy has keychain secrets and refuses on non-macOS.
+- **Values never in argv:** writes use `security -i` on stdin (hex), reads use stdout, and every write is read back and compared. `env set` reads the value hidden from the terminal and asks twice; `env import` accepts only keys that are keychain secrets in the policy (names are the secret names), prints names only, offers to delete the file only after every entry was stored and the user types `delete`, and never deletes without a terminal. Without a terminal, `set` and `delete` refuse.
+- **Tested:** unit tests with a fake `security` (argv never contains a value, plain or hex), a real-tool test in a throwaway keychain file (`LOCKBOX_KEYCHAIN_TEST=1`, covers a path with a space and in-place update), and a full run in a sandbox: `env set` and `env import` under a pseudo-terminal, `unlock`, `run` (token redacted in output), the audit log (names only) and `env delete`.
+- **Not yet checked:** behaviour when the login keychain is locked or an access prompt is waiting (the call times out after 30 seconds with an error that says so), and large or non-text values.
+
+New open questions:
+22. **Weaker ACL than a trusted-application item** (ADR 0008): any process of the user can read an item through `security`. Worth recommending a dedicated, idle-locking keychain file for sensitive secrets, and `doctor` should say so.
+23. **`env import` item names.** Keys must equal policy secret names; a prefix or mapping flag may be wanted.
+24. **Overwrite behaviour:** `env set` replaces an existing item without asking (the update flag); confirm that is wanted.

@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/perithompson/lockbox/internal/provider/keychain"
 )
 
 var (
@@ -139,6 +141,16 @@ func (p *Policy) validate() error {
 		if a.Provider == "1password" && !kinds1P[a.Kind] {
 			bad("accounts.%s: 1password kind must be desktop or service-account", name)
 		}
+		if a.Provider == "keychain" {
+			switch {
+			case a.Kind == "login" && a.ID != "login":
+				bad(`accounts.%s: a keychain "login" account must have id "login"`, name)
+			case a.Kind == "file" && !keychain.ValidPath(a.ID):
+				bad("accounts.%s: a keychain file account needs a clean absolute path as id (no quotes or backslashes)", name)
+			case a.Kind != "login" && a.Kind != "file":
+				bad(`accounts.%s: keychain kind must be "login" or "file"`, name)
+			}
+		}
 		if a.Provider == "1password" && !accountIDRE.MatchString(a.ID) {
 			bad("accounts.%s: 1password id must be the account ID (letters and digits only)", name)
 		}
@@ -156,6 +168,9 @@ func (p *Policy) validate() error {
 		}
 		if s.Ref == "" {
 			bad("secrets.%s: ref is required", name)
+		}
+		if s.Provider == "keychain" && !keychain.ValidRef(s.Ref) {
+			bad("secrets.%s: a keychain ref must be an item name of letters, digits, '.', '_' or '-' (max 128)", name)
 		}
 		if s.Provider == "1password" && !strings.HasPrefix(s.Ref, "op://") {
 			bad("secrets.%s: a 1password ref must start with op://", name)

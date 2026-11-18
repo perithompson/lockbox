@@ -2,7 +2,10 @@
 // exists yet (slice three); tests use fakes.
 package provider
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
 // Account is the resolved identity a secret is fetched under.
 type Account struct {
@@ -16,3 +19,15 @@ type Provider interface {
 
 // Registry maps provider names to implementations.
 type Registry map[string]Provider
+
+// Storer is the optional capability of a Provider that can also write and
+// delete values (the Keychain provider). Values are never passed on a command
+// line.
+type Storer interface {
+	Provider
+	Set(ctx context.Context, acct Account, ref string, value []byte) error
+	Delete(ctx context.Context, acct Account, ref string) error
+}
+
+// ErrNotFound is returned by Delete when there is nothing to delete.
+var ErrNotFound = errors.New("not found")

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"syscall"
@@ -22,6 +23,7 @@ import (
 	"github.com/perithompson/lockbox/internal/ident"
 	"github.com/perithompson/lockbox/internal/policy"
 	"github.com/perithompson/lockbox/internal/provider"
+	"github.com/perithompson/lockbox/internal/provider/keychain"
 	"github.com/perithompson/lockbox/internal/provider/onepassword"
 )
 
@@ -38,6 +40,8 @@ func main() {
 		reloadCmd(os.Args[2:])
 	case "log":
 		logCmd(os.Args[2:])
+	case "env":
+		envCmd(os.Args[2:])
 	case "policy":
 		policyCmd(os.Args[2:])
 	case "run":
@@ -54,6 +58,7 @@ func usage() {
   lockbox unlock [--policy FILE] [--socket P]   start the broker in this terminal and authorize providers
   lockbox lock [--socket P]                     wipe the secret cache
   lockbox log [--project P] [--server S] [--secret N] [--since 24h|TIME] [--denied] [--json] [--audit FILE]
+  lockbox env set NAME | import FILE | delete NAME [--policy FILE]   (macOS keychain secrets; values only via the terminal)
   lockbox reload [--socket P]                   re-read the policy; widening changes need approval on the unlock terminal
   lockbox policy check [--policy FILE]          validate a policy without starting the broker
   lockbox policy from-link 'URL' --alias A --secret S [--field LABEL | --list-fields]
@@ -177,8 +182,14 @@ func buildProviders(p *policy.Policy) provider.Registry {
 	reg := provider.Registry{}
 	used := map[string]bool{} // 1password account aliases referenced by secrets
 	for _, s := range p.Secrets {
-		if s.Provider == "1password" {
+		switch s.Provider {
+		case "1password":
 			used[s.Account] = true
+		case "keychain":
+			if runtime.GOOS != "darwin" {
+				fatal("the policy has keychain secrets, but the keychain provider is only available on macOS")
+			}
+			reg["keychain"] = &keychain.Keychain{}
 		}
 	}
 	if len(used) == 0 {
