@@ -1,0 +1,158 @@
+# Lockbox design
+
+Status: design only, no code. Vocabulary is in [GLOSSARY.md](../GLOSSARY.md); decisions are in [docs/adr/](adr/). Personal project.
+
+## What it is
+A local, policy-gated secret broker for coding agents and MCP servers on a laptop. A long-lived **Broker** holds secrets in memory; `lockbox run -- <command>` launches an allowed command or MCP server with only the secrets its Project is granted. It replaces plaintext `.env` files and ambient shell secrets, and means an agent never needs to call `op` itself (agents often refuse or cannot authenticate to `op`).
+
+Single binary, Go 1.24+, standard library only (no third-party modules), macOS (arm64/amd64) and Linux. Prior art: `github.com/antoniomika/lend` (zero-dependency Go SSH-agent proxy with local approval). Habits to borrow: strict JSON decoding, `0700` socket dirs, `O_NOFOLLOW` private files, peer credentials, escaped prompts.
+
+## Policy
+- Strict JSON; unknown and duplicate keys rejected; optional `note` string on every entry. Lives at `~/.config/lockbox/policy.json`, never in a repo. Broker fails to start on any validation error. (ADR 0004)
+- Layers: `defaults` (optional; currently only `ttl`, a duration string such as `"8h"`), `accounts` (alias → provider, kind, id), `secrets` (name → provider, account, ref, ttl), `servers` (name → kind, resolved executable, args prefix or `"args": "any"`, optional `inherit` env list), `roots`, `remote_aliases`, `projects` (normalized remote → list of grants: server + `{env var: secret name}`), and `folders` (exact absolute directory → list of grants, for plain non-git folders; ADR 0006).
+- `"executable": "any"` (command kind only, with `"args": "any"`) is an explicit opt-in that drops the executable binding (ADR 0007).
+- `"args": "any"` must be explicit, never the default, and flagged by `explain` and `doctor`; `"args": []` is rejected for the same reason. (ADR 0002)
+- Broker loads policy at start. `lockbox reload` shows a diff of new/widened grants and requires local approval; narrowed or removed grants apply immediately.
+- One `Decide(caller, server, secret) → allow|deny + reason` function is the seam for a different evaluator later. No Rego, YAML or TOML.
+
+## Behaviour
+- **Caller identity**: PID from socket peer credentials → process working directory → git remote. Normalize `git@host:Org/repo.git` and `https://host/org/repo` to `host/org/repo`, lowercased, no `.git`. SSH host aliases need an explicit `remote_aliases` entry. Project = remote AND checkout root both match, else deny. No `origin` → no secrets. A fork's origin does not inherit upstream's grants. Client-supplied fields are display hints only. (ADR 0001)
+- **Transport**: unix socket `~/.lockbox/broker.sock` in a `0700` dir, socket `0600`, refuse to start otherwise. Length-prefixed strict JSON frames.
+- **Starting**: user runs `lockbox unlock` in their own terminal (starts Broker, performs first provider authorization). `lockbox run` never starts a Broker; with none running it returns `locked`. Optional launchd agent later.
+- **Cache**: in memory only; lazy fill; fixed TTL from fetch (default 8h via `defaults.ttl`, per-secret `ttl` override), not extended by use; refreshed only on the next request after expiry; wiped on `lockbox lock`, restart and best-effort screen lock. Environment-captured secrets cannot refresh: expiry means re-capture. (ADR 0003)
+- **Launching**: all-or-nothing (any secret fetch failure aborts; no optional secrets in v1; never start the real server without its secrets). Environment injection only. The launched environment is scrubbed: baseline (`PATH HOME USER SHELL LANG LC_* TERM TMPDIR XDG_*`) plus granted secrets plus the definition's `inherit` list. Everything else dropped, including `OP_*`.
+- **Piping**: `lockbox run` runs the server as a child and proxies stdio for both kinds. Redacts exact injected values (raw and JSON-escaped, above a minimum length) from stdout/stderr, including values split across read chunks; redaction failure fails closed. Forwards signals to the child's process group promptly (Claude Code: SIGINT, SIGTERM after ~100 ms, SIGKILL after ~500 ms total); must not orphan servers. No PTY. Redaction is best-effort and must be documented as such (base64/URL-encoded/split values evade it). (ADR 0005)
+- **Denial for agents**: for `mcp-stdio`, on denial or provider failure `lockbox run` runs a tiny built-in stub MCP server exposing one tool `lockbox_status` that explains what happened and what to do, using text lockbox wrote, covering only the caller's own project, never other projects/secrets/refs/values. For `command` kind: print to stderr and exit with a distinct code.
+- **Error contract**: stable JSON `{code, reason, next_step}` and distinct exit codes: `denied` (stop, do not retry, do not look for the value elsewhere, ask the user to add the grant), `locked` (ask the user to unlock; one retry after), `unavailable` (transient; one retry).
+- **Request queue**: `lockbox request --server X --secret Y --reason "…"` appends to a capped, rate-limited pending queue and grants nothing. The human reviews with `lockbox requests` and approves through the reload-style diff flow. Reason text is untrusted: escaped on display and length-capped.
+- **Agent surface**: `lockbox agent-help` prints a short stable block for CLAUDE.md/AGENTS.md/a skill describing the contract. `lockbox explain --json` in a project lists that project's servers, env var names and account aliases; never values, never other projects.
+- **Audit**: JSONL, one line per event (broker start/stop/lock/reload with policy-diff hash, launch allowed/denied with reason, fetch hit/miss, provider failure). Fields: version, timestamp, project, server name, resolved executable, caller PID and parent chain, secret name, provider, account alias. Never values, never `op://` refs, never server arguments. `0600` in a `0700` dir, rotated at 10 MiB keeping 5. Denials logged. No hash-chaining in v1.
+- **Read commands**: `explain`, `who-can-see <secret>`, `log` (filters `--project --server --secret --since --denied`). Text by default, `--json` everywhere. No command ever prints a secret value.
+- **Doctor** (read-only; names and findings only): scans Claude Code MCP config in all scopes (`~/.claude.json` local and user entries, project `.mcp.json`) for servers not wrapped by `lockbox run`, wrapped servers whose command is not in policy, and secret-looking literals in `env` blocks; `.env*` files with secret-looking values in project checkouts; secret-looking variables exported in the current shell; missing Claude permission deny rules for reading `.env*` and running `op` (suggest, never write unless asked). Blocking unwrapped servers is Claude Code's job, not lockbox's.
+
+## Providers (build order matters)
+(Implementation order was revised: 1Password first; see Build order.)
+1. **Keychain (macOS)**: read/write; `lockbox env set NAME` (terminal prompt, never an argument), `env import .env` (store, read back to verify, print names only, offer to delete the file only after explicit confirmation, never automatically), `env delete`. Write via the Security framework through cgo (or the interactive prompt form of `security`); never put values in argv. Provider interface gains an optional `store` capability.
+2. **Environment capture**: `lockbox unlock --capture NAME`; the client reads its own environment and sends the value over the socket; memory-only; the Broker never reads its own environ. `env import --from-env NAME` persists it into the Keychain store.
+3. **1Password** via the `op` CLI (read-only). Accounts pinned by UUID alias; every secret names an account; no implicit default. Always pass `--account <uuid>`; scrub `OP_ACCOUNT` / `OP_SERVICE_ACCOUNT_TOKEN` from the child environment. Desktop-app kind first, service-account kind second.
+4. **Command**: runs a configured command and reads stdout (age, sops, pass recipes). No custom encrypted file format; decided against owning crypto.
+
+## Build order
+Revised by the user after slice two: 1Password now comes before the Keychain, because the user's real credentials live in 1Password and agents need `op` handled for them.
+1. **Probe** (done): caller identification, project resolution against a real checkout and root, transparent stdio passthrough.
+2. **Core** (done): policy, `explain`, scrubbed launch, piping with redaction, the stub, error codes.
+3. **1Password + cache + unlock** (done, see status below): `op` provider with account pinning, TTL cache, `lockbox unlock`/`lock`. Still to do from this step: the test of whether a background (launchd-started) Broker can obtain desktop-app approval; the audit log.
+4. **Local secrets**: Keychain provider with `env set/import/delete`, environment capture, audit log.
+5. **Agent surface and checks**: `log`, `who-can-see`, `doctor`, request queue, `agent-help`, `reload` with unlock-terminal approval.
+6. **Distribution**: command provider; tag-driven release workflow (checksummed archives macOS/Linux, generated formula) and the `perithompson/homebrew-tap` repo before the first tag; review before the repo goes public.
+
+## Facts to verify (do not assume)
+- Does Claude Code start a stdio MCP server with the project directory as its working directory?
+- Where does a wrapper's stderr appear in Claude Code, and does the model see it? (Decides how much the stub matters.)
+- Can a background/launchd Broker trigger 1Password desktop approval? (Docs say approval covers a terminal session and its sub-shells; unconfirmed for background processes. Fallback: service-account kind.)
+- Does `op --account` override ambient `OP_ACCOUNT`? (We scrub regardless.)
+- Security framework write path for the Keychain through cgo.
+- Exact Claude Code permission setting names `doctor` should check.
+- Whether Go 1.24 stdlib `crypto/pbkdf2` / `crypto/hkdf` exist as believed (only relevant if a crypto need ever arises; currently none).
+
+## Unconfirmed assumptions
+Platforms macOS + Linux; one Broker per user; module path `github.com/perithompson/lockbox`; Go 1.24, standard library only.
+
+## Open questions
+Items the brief leaves unclear or in tension; none are decided here.
+1. **cgo vs. "single binary, stdlib only" and cross-platform releases.** The Keychain write path may need cgo, which complicates macOS arm64/amd64 + Linux release builds. The alternative (interactive `security` prompt) is noted in the brief but not chosen.
+2. **Linux local provider.** Keychain is macOS-only and the command provider comes last, so Linux has no local secret store until slice 6 (only capture/1Password).
+3. ~~What "local approval" means~~ **Resolved** (see Decisions since bootstrap).
+4. **Request approval to policy.** The brief says requests are approved "through the reload-style diff flow" but not whether approving edits `policy.json` itself or a separate overlay file.
+5. **"Resolved executable" verification**: path only, or also a content hash? (ADR 0002.)
+6. **Redaction minimum length** is unspecified.
+7. **Stub when no Broker is running (`locked`).** The stub is described for denial and provider failure; whether it also covers `locked`/`unavailable` is not stated.
+8. **Roots scope.** `roots` is a global layer; unclear whether a Project can be restricted to a specific root.
+9. **Doctor on Linux/other agents.** Only Claude Code config is scanned; other agent configs are out of scope as written.
+
+## Slice one (probe) status
+Implemented: `cmd/lockbox` (`probe-broker`, `run [--enforce]`), `internal/{wire,peer,ident,broker,proxy}`. Tests pass on macOS arm64 with Go 1.27.4 (`go.mod` says `go 1.24`; the machine's `/usr/local/go` is 1.22.1, so use `/opt/homebrew/bin/go`).
+
+Known probe shortcuts, to revisit in slice two:
+- macOS cwd lookup shells out to `lsof` (`proc_pidinfo` needs cgo; see open question 1).
+- No explicit peer-UID check; protection is the `0700` dir and `0600` socket.
+- `proxy.Run` waits for the child's stdout/stderr to close before `Wait`, so a grandchild that keeps them open after the child exits can delay return (the group is SIGKILLed afterwards). It also cannot protect against `lockbox` itself being SIGKILLed.
+- The probe does not scrub the environment and `run` continues after a denial unless `--enforce` is given.
+- The "real MCP server in Claude Code" check (cwd, where stderr appears, whether the model sees it) is still to be done by hand.
+
+## Decisions since bootstrap
+- **Local approval (was open question 3), decided by the user:** approval prompts appear only on the terminal where `lockbox unlock` is running (the Broker's own terminal). `lockbox reload` or a Request approval run from any other process does not prompt there; it queues the diff for approval on the unlock terminal. Widened/new grants always need this; narrowed or removed grants still apply immediately.
+- Known limit, consistent with ADR 0001: this raises the bar against agents approving their own grants but does not stop a same-user attacker. Still to specify: how the unlock terminal is identified and how pending diffs are shown there (mechanics for slice two).
+- **TTL (user feedback: hourly re-auth is the pain point):** default TTL raised from 1h to 8h (a working day). Configurable globally with `defaults.ttl` and per secret with `ttl`; durations are strings like `"30m"`, `"8h"`, `"24h"`, or the literal `"until-lock"` (no time expiry; wiped only on `lockbox lock`, restart or best-effort screen lock). Still fixed from fetch, not extended by use, refreshed only on the next request after expiry. Trade-off: a longer TTL means a secret stays in Broker memory longer (ADR 0003). **Confirmed by the user:** 8h default and the `"until-lock"` value. Not decided: an upper bound on `ttl` (`max_ttl`; leaning no for now) and a minimum. `until-lock` is still subject to the refresh-on-expiry rule only in the sense that it never expires; environment-captured secrets with `until-lock` are held until lock/restart.
+- 1Password's own desktop approval is a separate, additional check on fetch for 1Password-backed secrets; it does not replace Lockbox approval.
+
+## Slice two (core) status
+Implemented: `internal/policy` (strict load, `Decide`, server matching), `internal/redact`, `internal/launchenv` (scrubbed env), `internal/stub` (`lockbox_status`), `internal/client` (`run`, `explain`), broker ops `launch` and `explain`. Commands: `lockbox broker --policy FILE`, `lockbox run [--kind mcp-stdio|command] -- CMD`, `lockbox explain [--json]`. Tests pass on macOS arm64 (including `-race`); Linux is untested. No provider is implemented, so launches that need a secret report `unavailable` until slice three. Not built here: `reload`, `unlock`, cache, audit log.
+
+Choices made while building (please confirm or change):
+- **`"args": []` is rejected.** An empty prefix would silently allow any arguments, defeating "any must be explicit". Use a non-empty prefix or `"args": "any"`.
+- **Match by command, not by name.** `lockbox run -- CMD ARGS` is matched against the catalogue by resolved executable and argument prefix; if several match, the most specific that the Project is granted wins. The client resolves `argv[0]` via its own PATH and symlinks, and execs that resolved path.
+- **`--kind` hint.** The broker only knows a server's kind when a definition matched. For denials with no match, and for `locked`, `lockbox run --kind mcp-stdio` (set in the MCP config) tells the client to show the stub instead of stderr. It is a display hint only, never a policy input.
+- **Redaction minimum length is 8 bytes** (values shorter are injected but not filtered). Tails that might be the start of a secret are held back only when they are a proper prefix of one, so normal output is not delayed.
+- **`inherit` may not contain `OP_*`** (rejected at load). Every secret must name an account, including local providers.
+- Exit codes: denied 70, locked 71, unavailable 72, command-not-found 127, internal/fail-closed 1. A child's own exit code passes through.
+
+New open questions:
+10. **Binding is enforced by a cooperative client.** `lockbox run` spawns the child itself after the broker returns secrets, so a hostile same-user client could request secrets for a definition and then exec something else. The binding stops accidents and edited `.mcp.json` files, not a malicious caller (consistent with ADR 0001), but it is weaker than "the broker only ever releases secrets to a verified process". The alternative is the broker spawning the child, which costs the cwd/stdio semantics the client has today.
+11. **Local-provider accounts.** Requiring an account for Keychain/env/command secrets forces a pseudo-account (e.g. `kind: login`). Make `account` optional for them?
+12. **1Password account ID format.** A 1Password item link the user shared shows account IDs are 26-character uppercase base32 strings, not RFC UUIDs, so the brief's "UUID" wording is wrong. Policy only requires a non-empty `id` for now; decide whether to validate the format and rename "UUID" in the docs/ADRs. Still to confirm with `op account list`.
+13. **Case sensitivity.** `encoding/json` matches struct field names case-insensitively, so `"TTL"` is accepted as `"ttl"` and duplicate detection treats them as different keys.
+14. **Held secrets in memory.** Resolved secret values live in the client process and the redactor for the server's lifetime (ADR 0005).
+
+## Slice three (1Password) status
+Implemented: `internal/provider/onepassword` (`op read --no-newline --account <id> <ref>`, always explicit account, environment scrubbed of `OP_*`, errors never carry `op`'s stderr or the ref, 2s `WaitDelay` so a killed `op` cannot hang the Broker), `internal/cache` (lazy fill, fixed TTL from fetch not extended by use, `until-lock`, wipe on `lock`), `lockbox unlock` (loads policy, finds `op`, runs `op vault list --account` (output discarded; `op whoami` only reports existing sign-in state and does not trigger approval) for each referenced account at the user's terminal, then serves; **any authorization failure, or a missing `op`, makes `unlock` exit 1 without starting the Broker** (user decision, replacing an earlier warn-and-continue choice)), `lockbox lock` (wipes the cache; the Broker keeps running). Fetches are serialized so an approval prompt is never doubled. Policy now requires `op://` refs and an alphanumeric account `id` for 1Password.
+
+Verified against `op` 2.41.1: `--account` is a global flag that takes an account ID; `op read` has `--no-newline`. Not verified: whether `--account` overrides ambient `OP_ACCOUNT` (we scrub regardless), and any real approval flow (tests use a fake `op`; no real secret was fetched).
+
+Not built: service-account kind (rejected with a clear error), screen-lock wipe, audit log, `reload`.
+
+## `lockbox policy from-link <url>` (approved by the user; implemented)
+Parses a 1Password private link (`https://start.1password.com/open/i?a=<account>&v=<vault>&i=<item>&h=<host>`) and prints a paste-ready `accounts` + `secrets` snippet using `op://<vault-id>/<item-id>/<field>`. It never writes `policy.json` (widening a policy needs the user's approval on the unlock terminal; see Decisions since bootstrap). The link has no field name, so with the user's go it may list the item's field labels and types (via `op item get`, discarding values immediately and printing labels only) for the user to pick from. Open: the account alias and secret name are chosen by the user (flags), not guessed; whether to validate the link's host against a known sign-in address.
+
+Implemented as `lockbox policy from-link 'URL' --alias A --secret S [--field LABEL | --list-fields]` (quote the URL: it contains `&`). Accepts only `https://start.1password.{com,ca,eu}/open/i` with alphanumeric `a`/`v`/`i`. Prints the snippet to stdout and a "nothing was written" notice to stderr; without `--field` it leaves a visible `<field>` placeholder. `--list-fields` runs `op item get … --format json` and prints only `label<TAB>type` (`section/label` for sectioned fields); values are never decoded into any structure and the buffer is zeroed. Tested with a fake `op` only; `--list-fields` has not been run against the real 1Password item. Open: field labels containing `/` are ambiguous with sections.
+
+## Policy check, folder grants and lessons from real wiring
+`lockbox policy check [--policy FILE]` validates a policy without starting the Broker (not in the brief).
+- **Folder grants** (ADR 0006): `folders` keys are clean absolute paths; match is the caller's real cwd equalling the folder exactly (no subfolders). Implemented in policy (`FolderFor`, `GrantForCaller`, validation), the broker (`caller`, `explain`) and tests (exact match, subfolder denied, other dir denied). Weaker than project identity; see ADR 0006.
+- **Resolved executable paths and upgrades.** Because the client resolves symlinks, a package-manager path that embeds a version (for example a Homebrew `Cellar/<name>/<version>/bin/<name>`) changes on upgrade and launches are denied until the policy is updated; `doctor` should flag it. Open: bind to a stable path, or allow a version-insensitive match.
+- **Non-secret settings (an API base URL, a region) arrive via `inherit` from the client.** See `docs/proposals/broker-spawns-servers.md` for why a fixed `set` value is safer for endpoints.
+- A plaintext `.env` in a granted folder is exactly what `doctor` (not built) is meant to flag.
+
+## `lockbox reload` (implemented)
+`lockbox reload` makes the Broker re-read its policy file (the path given to `unlock`, made absolute). The new file is fully validated first; an invalid file is refused with code `invalid_policy` (exit 73) and the old policy stays active. The old and new policies are compared as capabilities (grants, env-var-to-secret mappings, the server definitions, secrets and accounts that grants use, checkout roots, remote aliases, and effective secret TTLs). Notes and definitions no grant uses are ignored.
+- **Widening** (anything new, repointed, or a longer exposure, e.g. a longer TTL, `until-lock`, `args` widened to `any`, an added `inherit` name, a new root or remote alias) is shown on the unlock terminal and applied only on `y`. A reload from any other process waits for that answer; no answer within 2 minutes, a non-`y` answer, a non-terminal Broker, or any error means **denied and the policy is unchanged**.
+- **Narrowing-only** reloads apply immediately. A mixed reload (some widening, some narrowing) is all-or-nothing: if declined, nothing applies (the narrowing is not applied separately).
+- Cache: entries for secrets whose provider, account, account identity or reference changed (or that were removed) are dropped; all others stay, so no provider re-prompt. A TTL change does not retroactively change an existing entry's expiry.
+- Displayed text is built by lockbox from policy names only (no references or values) and escaped/capped (`SafeText`), since policy text can be agent-written. Each log line has the old/new policy hash and counts.
+- Exit codes: applied 0; denied 70; invalid policy 73.
+- Tested end to end with a fake approver (decline, approve, no terminal, invalid file, narrowing, no-op, cache retention). **The interactive terminal prompt itself has not been exercised** (needs a real TTY).
+
+New open questions:
+16. ~~**A restart loads the file without approval.**~~ **Resolved** (see "Approved-policy record"). An agent could edit the policy, have `reload` declined, and the widened file would still be loaded at the next `unlock`. Options: record the last approved policy hash/snapshot and diff against it on start.
+17. **Prompt spam.** Any same-user process can trigger `reload` prompts (each waits up to 2 minutes, one at a time). No rate limit yet.
+18. **Mixed reloads are all-or-nothing** (a deliberate simplification).
+
+## Unbound command servers (implemented, user decision, ADR 0007)
+`"executable": "any"` lets any program run by a granted caller receive the grant's secrets (the `op run` model, limited to a folder or project). Only for `command` servers, requires `"args": "any"`, flagged by `explain`, and introducing it is a reload widening. Named-executable servers are preferred when both match. Reload classification now also treats a server definition that only became **more restrictive** (e.g. binding an "any program" server to one executable, a longer argument prefix, fewer inherited names) as a narrowing that applies without approval.
+
+## Agent skill (in the repo)
+`skills/lockbox-policy/SKILL.md` is a model-invoked skill that teaches an agent the error contract, the add-a-secret-for-a-place flow (`from-link`, `policy check`, `reload`, verify) and the policy shapes, and keeps secret values and approval prompts with the human. It is the hand-written counterpart of the planned `lockbox agent-help`. It is not installed anywhere; installing it is the user's step (see README). Revisit once `lockbox policy add` or `agent-help` exist.
+
+Denial wording for unbound servers: because an `"executable": "any"` server matches every command, a no-grant denial for it says "<caller> has no grant for this command" and omits the server name (and the `server` field), so a caller cannot enumerate unbound servers. A named server is the command the caller itself ran, so its name still appears.
+
+## Approved-policy record (closes open question 16)
+The Broker records the last policy the user approved in `~/.lockbox/approved-policy.json` (`--approved FILE` overrides; directory `0700`, file `0600`, atomic write, symlinks refused). `lockbox unlock` loads the policy file and compares it with that record **before** starting providers or listening:
+- Nothing beyond the record (same, notes only, or narrower): starts without asking, so an unattended restart still works. A narrower policy becomes the new record.
+- Wider than the record, or **no record at all** (first run, a corrupt record, or an old install): the widening, or for a first run the whole policy, is shown at the terminal and needs `y`. No terminal, a `n`, an error, or a 2-minute timeout means `unlock` exits 1 without starting and without changing the record.
+- A reload that is applied (approved widening, narrowing or notes-only) updates the record, so the next restart does not ask again. Declined and invalid reloads change nothing.
+
+Limitation, stated plainly: the record is a file in the user's own directory. A process running as the user that edits the policy **and** rewrites the record (or that runs `unlock` itself with a terminal it controls) defeats this. It stops the realistic case (an agent edits `policy.json`, the Broker restarts later); it is not a boundary (ADR 0001). Stronger options: keep the record out of the user's reach (root-owned) or run the Broker as another OS user.
+
+Also fixed while testing this: the terminal check treated any character device (including `/dev/null`) as a terminal, so an unattended Broker would have waited out the 2-minute prompt; it now uses a real TTY check (`ioctl`), so a Broker without a terminal refuses at once. Verified under a pseudo-terminal: first-run prompt with `y`, and a widened file with `n`.
+
+Note for the user's own setup: the first `unlock` with this build has no record, so it will show the whole current policy once and ask for approval.

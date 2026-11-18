@@ -1,0 +1,24 @@
+# lockbox
+
+A local, policy-gated secret broker for coding agents and MCP servers. Go, standard library only. Behaviour lives in [docs/design.md](docs/design.md), the vocabulary in [GLOSSARY.md](GLOSSARY.md) (use those terms), the reasons in [docs/adr/](docs/adr/).
+
+## Build and test
+- Go 1.24 or newer (`go version`); check with `go vet ./... && go test -race -count=1 ./...`.
+- Tests run real `git`, a fake `op`, and put unix sockets under `/tmp` (socket paths are length-limited). Several chdir the test process, so keep them serial.
+- Build to a path outside the repo: `go build -o <path> ./cmd/lockbox`.
+
+## Invariants
+- Standard library only; add no third-party module.
+- Secret values exist only in Broker memory and the launched child's environment. Logs, errors, `explain`, policy diffs, argv and test output carry names, lengths and `[REDACTED]`.
+- The policy belongs to the human. Code and agents propose changes; widening takes effect after the human approves at the unlock terminal (reload, or the start-up gate against the approved-policy record).
+- Deny by default and fail closed: a failed fetch, output filter or approval stops the launch.
+- Caller identity comes from kernel-supplied peer credentials; client-sent fields are display hints.
+- Parse every input strictly (unknown and duplicate keys rejected).
+
+## Layout
+`cmd/lockbox` is the CLI (`unlock`, `lock`, `reload`, `run`, `explain`, `policy`). `internal/`: `policy` (load, `Decide`, `Diff`), `broker` (socket server, launch, reload), `client` (`run`, `explain`), `ident` (caller to project), `provider/onepassword`, `cache`, `redact`, `launchenv`, `proxy`, `stub`, `approved`, `wire`, `peer`. `skills/lockbox-policy` is the agent skill; `docs/` holds the design, ADRs and proposals.
+
+## Working here
+- Record a hard-to-reverse, surprising decision as the next ADR in `docs/adr/`; keep `docs/design.md` status and open questions current.
+- Test behaviour end to end first: `internal/client` tests run a real Broker with fake providers.
+- Commit locally; push and open PRs when the user asks.
