@@ -104,4 +104,4 @@ Standard library only, no third-party modules. `go vet ./... && go test -race -c
 
 ## License
 
-Not yet chosen.
+[MIT](LICENSE)
