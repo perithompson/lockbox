@@ -22,7 +22,7 @@ Done when `lockbox explain` run in the target place lists the new env var names 
 1. Pick the place: a git project (covers all its worktrees), or an exact folder (`folders`, no subfolders) for non-git directories.
 2. List the item's field labels: `lockbox policy from-link '<link>' --alias <account> --secret <name> --list-fields`. Quote the link (it contains `&`).
 3. Ask the user which field is which when the labels are ambiguous. Map each secret to the env var name the program reads (`grep` for `process.env.` or the tool's docs).
-4. Print the snippet: `lockbox policy from-link '<link>' --alias <account> --secret <name> --field <label>`. Merge it into the policy file the user named (default `~/.config/lockbox/policy.json`).
+4. Print the snippet: `lockbox policy from-link '<link>' --alias <account> --secret <name> --field <label>`. Merge it into the policy file the user named (default `~/.config/lockbox/policy.json`). When edits there are denied (see below), show the merged result and let the user paste it.
 5. Add or reuse a server definition and a grant (below). Back the file up first.
 6. `lockbox policy check --policy <file>`; fix every error it names.
 7. Tell the user to run `lockbox reload` (or restart with `lockbox unlock` when the lockbox build changed). A widening reload waits for their `y` on the unlock terminal.
@@ -62,6 +62,28 @@ lockbox run -- sh -c 'curl -H "Authorization: Bearer $API_KEY" https://api.examp
 Double quotes expand the variable in the caller's shell first, giving an empty value.
 
 For an MCP server in Claude Code, point the entry at `lockbox run --kind mcp-stdio -- /abs/path/to/server <args>`. The Claude config decides where the server shows up; the policy decides where it gets secrets. A global entry without a grant shows only `lockbox_status` outside granted places.
+
+## Guard the lockbox files (suggest; the user applies)
+
+An agent running as the user can edit `~/.config/lockbox/policy.json` and `~/.lockbox/` (the approved-policy record, the audit log). Widening still needs the user's `y` at the unlock terminal, but a deny rule in Claude Code keeps agents out of those files in the first place. Offer this for `~/.claude/settings.json`, and add it to the user's settings only when they ask:
+
+```json
+{"permissions": {"deny": [
+  "Read(~/.config/lockbox/**)", "Edit(~/.config/lockbox/**)",
+  "Read(~/.lockbox/**)",        "Edit(~/.lockbox/**)",
+  "Bash(lockbox reload)",       "Bash(lockbox reload *)",
+  "Bash(op *)"
+]}}
+```
+
+- Use the `~/` prefix. In permission rules a leading `/` is relative to the settings file, and `//path` is absolute.
+- `Edit(...)` also covers the Write and NotebookEdit tools; a `Write(...)` rule matches nothing. A `Read(...)` deny blocks edits to the same path too.
+- Deny rules win over allow rules from any settings scope.
+- The reload and `op` rules stop an agent triggering prompts or touching 1Password through Claude Code. They are a convenience, not a guard: `Bash(op *)` does not match `/usr/bin/op` or `sh -c 'op …'`.
+- The rules are enforced by Claude Code, not by the operating system. A script that opens the files itself gets past them. For OS enforcement against shell commands, the sandbox settings `sandbox.filesystem.denyRead` and `denyWrite` take the same paths (home-relative `~/...`, absolute `/...`). They cover shell commands only, not Claude's file tools, and they have not been checked on macOS here.
+- A stronger guarantee is files that only root can write (edit with `sudo`); see `docs/design.md`.
+
+Source: the Claude Code permissions and sandboxing documentation, checked once; syntax can change, so confirm with `/permissions` after adding rules.
 
 ## Gotchas
 
