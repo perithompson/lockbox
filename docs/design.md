@@ -207,3 +207,6 @@ A security review (report kept locally in `security_report/`, not committed) fou
 - **Dependencies:** `golang.org/x/text` v0.41.0 and `x/sys` v0.44.0 clear all three `govulncheck` findings; the minimum Go version is now 1.25.
 
 Still open (see the review): H-1 (project identity from an agent-writable `.git/config`), H-2 (values released to any caller that passes identity), M-3 (writable terminal device), M-4 (unauthenticated `lock`/`reload`), M-5 (rate limiting), M-6 (client trusts the Broker), and the Low items.
+
+## Process-group kill race (found by the first CI run)
+`TestFailsClosedWhenOutputPathBreaks` failed on the macOS runner and reproduced locally under repetition: a single `kill(-pgid)` can miss a child that is mid-fork, so it outlived its killed parent and kept the output pipe (and the server) alive. `internal/procgroup.KillAll` now signals immediately and keeps signalling until the group is empty (used by `proxy` for the fail-closed and cleanup paths and by the command provider's timeout), and the fail-closed path also closes the pipes after 2 seconds so a straggler cannot hold `lockbox run` open. The test passes 200 of 200 repeated runs (idle and under CPU stress). This also narrows security review item L-4.
