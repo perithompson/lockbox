@@ -433,6 +433,9 @@ func (s *Server) fetch(pol *policy.Policy, secName string, a *auditCtx) (string,
 		ev("provider_failure", "failed", "provider not available")
 		return "", fmt.Errorf("provider %s is not available", sec.Provider)
 	}
+	// Taken before the fetch: a lock or reload during it must not be undone
+	// by storing this value afterwards.
+	gen := c.Gen()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	b, err := prov.Get(ctx, providers.Account{Alias: sec.Account, Kind: acc.Kind, ID: acc.ID}, sec.ProviderRef())
@@ -441,7 +444,14 @@ func (s *Server) fetch(pol *policy.Policy, secName string, a *auditCtx) (string,
 		ev("provider_failure", "failed", "provider error") // never the error text: it could name items
 		return "", err
 	}
-	c.Put(secName, b, pol.TTLFor(secName))
+	if !c.PutIf(secName, b, pol.TTLFor(secName), gen) {
+		// The cache was wiped or this entry dropped while fetching. The launch
+		// that asked still gets the value (it was decided before the lock), but
+		// nothing is held afterwards.
+		s.logf("fetch secret=%s provider=%s account=%s cache=miss not-cached: cache cleared during fetch", secName, sec.Provider, sec.Account)
+		ev("fetch", "miss", "cache cleared during fetch")
+		return string(b), nil
+	}
 	s.logf("fetch secret=%s provider=%s account=%s cache=miss", secName, sec.Provider, sec.Account)
 	ev("fetch", "miss", "")
 	return string(b), nil

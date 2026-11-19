@@ -51,3 +51,26 @@ func TestPutReplacesAndRestartsTTL(t *testing.T) {
 		t.Errorf("%q %v", v, ok)
 	}
 }
+
+func TestPutIfRefusedAfterWipeOrDelete(t *testing.T) {
+	c := New()
+	g := c.Gen()
+	c.Wipe()
+	if c.PutIf("a", []byte("v"), policy.TTL{Until: true}, g) {
+		t.Error("a value fetched before a wipe must not be stored after it")
+	}
+	g = c.Gen()
+	c.Delete("b")
+	if c.PutIf("a", []byte("v"), policy.TTL{Until: true}, g) {
+		t.Error("a value fetched before a delete must not be stored after it")
+	}
+	if c.Len() != 0 {
+		t.Errorf("len %d", c.Len())
+	}
+	if !c.PutIf("a", []byte("v"), policy.TTL{Until: true}, c.Gen()) {
+		t.Error("an undisturbed fetch must be stored")
+	}
+	if v, ok := c.Get("a"); !ok || v != "v" {
+		t.Errorf("%q %v", v, ok)
+	}
+}
