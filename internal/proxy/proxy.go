@@ -10,6 +10,9 @@ import (
 	"os/signal"
 	"sync"
 	"syscall"
+	"time"
+
+	"github.com/perithompson/lockbox/internal/procgroup"
 )
 
 // Run starts argv, proxies stdio, forwards signals to the child's process
@@ -63,7 +66,9 @@ func Run(argv []string, stdin io.Reader, stdout, stderr io.Writer, env []string)
 			copyErr = err
 		}
 		failMu.Unlock()
-		syscall.Kill(-pgid, syscall.SIGKILL)
+		procgroup.KillAll(pgid) // keeps killing until no member is left (see procgroup)
+		// A straggler that escaped the group must not hold Run open forever.
+		time.AfterFunc(2*time.Second, func() { out.Close(); errp.Close() })
 	}
 	var wg sync.WaitGroup
 	wg.Add(2)
@@ -84,7 +89,7 @@ func Run(argv []string, stdin io.Reader, stdout, stderr io.Writer, env []string)
 	wg.Wait() // StdoutPipe docs: finish reads before Wait
 	werr := cmd.Wait()
 	close(done)
-	syscall.Kill(-pgid, syscall.SIGKILL) // never orphan the group; ESRCH is fine
+	procgroup.KillAll(pgid) // never orphan the group; ESRCH is fine
 	failMu.Lock()
 	cerr := copyErr
 	failMu.Unlock()

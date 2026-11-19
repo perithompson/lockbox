@@ -25,6 +25,7 @@ import (
 	"unicode"
 
 	"github.com/perithompson/lockbox/internal/launchenv"
+	"github.com/perithompson/lockbox/internal/procgroup"
 	"github.com/perithompson/lockbox/providers"
 )
 
@@ -137,7 +138,7 @@ func (c *Command) Get(ctx context.Context, _ providers.Account, ref string) ([]b
 	cmd.Dir = "/"
 	cmd.Env = launchenv.Build(environ, nil, spec.Inherit)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.Cancel = func() error { return procgroup.KillAll(cmd.Process.Pid) }
 	cmd.WaitDelay = 2 * time.Second // a helper that keeps stdout open must not hang us
 	out := &limited{}
 	cmd.Stdout = out // stdin and stderr stay nil: /dev/null

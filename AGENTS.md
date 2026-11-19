@@ -24,4 +24,4 @@ A local, policy-gated secret broker for coding agents and MCP servers. Go, stand
 ## Working here
 - Record a hard-to-reverse, surprising decision as the next ADR in `docs/adr/`; keep `docs/design.md` status and open questions current.
 - Test behaviour end to end first: `internal/client` tests run a real Broker with fake providers.
-- Commit locally; push and open PRs when the user asks.
+- Work on a branch and open a pull request into `main`; CI (vet, `go test -race`, gofmt, `go mod verify`, `govulncheck`) must pass and merges are squash-only. Write the body with the PR template (Summary, Evidence, Merge Danger). Push and merge only when the user asks.
