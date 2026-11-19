@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -44,16 +42,13 @@ func newPolicyCmd() *cobra.Command {
 				return err
 			}
 			if list {
-				bin, err := exec.LookPath("op")
+				bin, err := onepassword.ResolveBin()
 				if err != nil {
-					return fmt.Errorf("`op` not found on PATH")
-				}
-				if bin, err = filepath.Abs(bin); err != nil {
 					return err
 				}
 				ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 				defer cancel()
-				fields, err := (&onepassword.OnePassword{Bin: bin}).ListFields(ctx,
+				fields, err := (&onepassword.OnePassword{Bin: bin, Verify: onepassword.VerifyBin}).ListFields(ctx,
 					providers.Account{Alias: alias, Kind: "desktop", ID: l.Account}, l.Vault, l.Item)
 				if err != nil {
 					return err

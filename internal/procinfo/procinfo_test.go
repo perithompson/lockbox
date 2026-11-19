@@ -2,6 +2,7 @@ package procinfo
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -33,5 +34,18 @@ func TestChainOfSelf(t *testing.T) {
 	c := Chain(os.Getpid(), 4)
 	if len(c) == 0 || c[0].PID != os.Getpid() {
 		t.Errorf("own chain should start with this process: %v", c)
+	}
+}
+
+// A ps earlier on PATH must not supply the audit parent chain.
+func TestPSOnPathIsIgnored(t *testing.T) {
+	fake := t.TempDir()
+	if err := os.WriteFile(filepath.Join(fake, "ps"), []byte("#!/bin/sh\necho '1 0 fake'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", fake+string(os.PathListSeparator)+os.Getenv("PATH"))
+	c := Chain(os.Getpid(), 4)
+	if len(c) == 0 || c[0].PID != os.Getpid() {
+		t.Errorf("the ps on PATH was used: %v", c)
 	}
 }

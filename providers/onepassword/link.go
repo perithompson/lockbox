@@ -101,7 +101,11 @@ func (o *OnePassword) ListFields(ctx context.Context, acct providers.Account, va
 	if !idRE.MatchString(vault) || !idRE.MatchString(item) {
 		return nil, errors.New("vault and item must be IDs")
 	}
-	cmd := exec.CommandContext(ctx, o.Bin, "item", "get", item, "--vault", vault, "--account", acct.ID, "--format", "json")
+	bin, err := o.bin()
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, bin, "item", "get", item, "--vault", vault, "--account", acct.ID, "--format", "json")
 	cmd.Env = o.env()
 	cmd.WaitDelay = 2 * time.Second
 	out, err := cmd.Output() // stderr is discarded (Output captures it only into ExitError)

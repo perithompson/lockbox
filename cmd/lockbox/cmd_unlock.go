@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
@@ -153,14 +152,12 @@ func buildProviders(p *policy.Policy) (providers.Registry, error) {
 	if len(used) == 0 {
 		return reg, nil
 	}
-	bin, err := exec.LookPath("op")
+	bin, err := onepassword.ResolveBin()
 	if err != nil {
-		return nil, errors.New("`op` not found on PATH, but the policy has 1Password secrets")
+		return nil, fmt.Errorf("the policy has 1Password secrets, but: %v", err)
 	}
-	if bin, err = filepath.Abs(bin); err != nil {
-		return nil, err
-	}
-	op := &onepassword.OnePassword{Bin: bin}
+	fmt.Fprintf(os.Stderr, "lockbox: using op at %s\n", bin)
+	op := &onepassword.OnePassword{Bin: bin, Verify: onepassword.VerifyBin}
 	reg["1password"] = op
 	aliases := make([]string, 0, len(used))
 	for a := range used {
