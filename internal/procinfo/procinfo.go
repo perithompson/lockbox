@@ -12,13 +12,18 @@ import (
 	"time"
 
 	"github.com/perithompson/lockbox/internal/audit"
+	"github.com/perithompson/lockbox/internal/sysbin"
 )
 
 // Chain returns pid and up to max-1 ancestors, nearest first.
 func Chain(pid, max int) []audit.Proc {
+	bin, err := sysbin.Find(sysbin.PS) // never a ps found on PATH
+	if err != nil {
+		return nil
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "ps", "-axo", "pid=,ppid=,comm=")
+	cmd := exec.CommandContext(ctx, bin, "-axo", "pid=,ppid=,comm=")
 	cmd.Env = []string{"PATH=/bin:/usr/bin", "LC_ALL=C"}
 	out, err := cmd.Output()
 	if err != nil {

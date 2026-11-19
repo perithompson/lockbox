@@ -21,9 +21,19 @@ import (
 
 var accountIDRE = regexp.MustCompile(`^[A-Za-z0-9]+$`)
 
-// OnePassword drives the op CLI at Bin (an absolute path).
+// OnePassword drives the op CLI at Bin (an absolute path). If Verify is set,
+// Bin is checked with it before every run and the path it returns is what
+// runs; the Broker sets it to VerifyBin.
 type OnePassword struct {
-	Bin string
+	Bin    string
+	Verify func(bin string) (string, error)
+}
+
+func (o *OnePassword) bin() (string, error) {
+	if o.Verify == nil {
+		return o.Bin, nil
+	}
+	return o.Verify(o.Bin)
 }
 
 func (o *OnePassword) env() []string {
@@ -50,7 +60,11 @@ func (o *OnePassword) Get(ctx context.Context, acct providers.Account, ref strin
 	if !strings.HasPrefix(ref, "op://") {
 		return nil, errors.New("1password reference must start with op://")
 	}
-	cmd := exec.CommandContext(ctx, o.Bin, "read", "--no-newline", "--account", acct.ID, ref)
+	bin, err := o.bin()
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, bin, "read", "--no-newline", "--account", acct.ID, ref)
 	cmd.Env = o.env()
 	cmd.WaitDelay = 2 * time.Second // a killed op must not hang us via inherited pipes
 	var out, errb bytes.Buffer
@@ -75,7 +89,11 @@ func (o *OnePassword) Authorize(ctx context.Context, acct providers.Account) err
 	if err := checkAccount(acct); err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, o.Bin, "vault", "list", "--account", acct.ID, "--format", "json")
+	bin, err := o.bin()
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, bin, "vault", "list", "--account", acct.ID, "--format", "json")
 	cmd.Env = o.env()
 	cmd.WaitDelay = 2 * time.Second
 	if err := cmd.Run(); err != nil {

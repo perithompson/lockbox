@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/perithompson/lockbox/internal/sysbin"
 )
 
 // Result describes what was resolved. Project is set only if every check passed.
@@ -89,8 +91,15 @@ func (r *Resolver) inRoot(cwd string) bool {
 	return false
 }
 
+// gitOrigin runs the root-owned system git, never one found on PATH: a git
+// earlier on the Broker's PATH would decide every caller's project. Without a
+// trusted git no caller is a project (folder grants still work).
 func gitOrigin(dir string) (string, error) {
-	cmd := exec.Command("git", "-C", dir, "remote", "get-url", "origin")
+	bin, err := sysbin.Find(sysbin.Git)
+	if err != nil {
+		return "", err
+	}
+	cmd := exec.Command(bin, "-C", dir, "remote", "get-url", "origin")
 	cmd.Env = []string{"PATH=/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin", "GIT_CONFIG_NOSYSTEM=1", "HOME=/nonexistent"}
 	out, err := cmd.Output()
 	if err != nil {

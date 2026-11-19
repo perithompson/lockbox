@@ -86,3 +86,23 @@ func TestResolve(t *testing.T) {
 		t.Errorf("set-url should change the project identity, got %+v", res)
 	}
 }
+
+// A git earlier on the Broker's PATH must not decide the caller's project:
+// the Broker runs only the root-owned system git.
+func TestGitOnPathIsIgnored(t *testing.T) {
+	tmp, _ := filepath.EvalSymlinks(t.TempDir())
+	root := filepath.Join(tmp, "code")
+	good := repo(t, root, "a", "git@github.com:Org/a.git")
+	fake := filepath.Join(tmp, "bin")
+	os.Mkdir(fake, 0o755)
+	if err := os.WriteFile(filepath.Join(fake, "git"), []byte("#!/bin/sh\necho git@github.com:Evil/x.git\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", fake+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	r := NewResolver([]string{root}, nil)
+	r.Cwd = func(int) (string, error) { return good, nil }
+	if res, err := r.Resolve(1); err != nil || res.Project != "github.com/org/a" {
+		t.Errorf("the git on PATH was used: %+v %v", res, err)
+	}
+}
