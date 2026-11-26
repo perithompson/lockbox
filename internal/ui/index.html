@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>lockbox policy</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1b1f23; --muted: #6a737d; --border: #d8dde2;
+    --accent: #0a5fff; --danger: #b3261e; --ok: #16794f; --panel: #f6f8fa;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0d1117; --fg: #e6edf3; --muted: #8b949e; --border: #30363d;
+      --accent: #4493f8; --danger: #ff7b72; --ok: #3fb950; --panel: #161b22; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--bg); z-index: 5; flex-wrap: wrap; }
+  header h1 { font-size: 15px; margin: 0; font-weight: 600; }
+  header .path { color: var(--muted); font: 12px var(--mono); overflow-wrap: anywhere; }
+  header .spacer { flex: 1; }
+  nav.tabs { display: flex; gap: 4px; padding: 10px 16px 0; }
+  nav.tabs button { background: none; border: 1px solid var(--border); border-bottom: none; color: var(--fg); padding: 7px 14px; border-radius: 6px 6px 0 0; cursor: pointer; font-size: 13px; }
+  nav.tabs button.active { background: var(--panel); font-weight: 600; }
+  main { padding: 16px; max-width: 1100px; margin: 0 auto; }
+  section.tab { display: none; background: var(--panel); border: 1px solid var(--border); border-radius: 0 6px 6px 6px; padding: 16px; }
+  section.tab.active { display: block; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); margin: 20px 0 8px; }
+  h2:first-child { margin-top: 0; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+  th, td { text-align: left; padding: 4px 6px; vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  tbody tr { border-top: 1px solid var(--border); }
+  input[type=text], input[type=number], select, textarea {
+    width: 100%; background: var(--bg); color: var(--fg); border: 1px solid var(--border);
+    border-radius: 4px; padding: 4px 6px; font: 13px var(--mono);
+  }
+  input[type=text]:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  button { font: 13px -apple-system, sans-serif; cursor: pointer; }
+  .btn { background: var(--bg); border: 1px solid var(--border); color: var(--fg); border-radius: 6px; padding: 6px 12px; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.danger { color: var(--danger); }
+  .btn.small { padding: 2px 8px; font-size: 12px; }
+  .row-add { margin: 4px 0 16px; }
+  .grant-card { border: 1px solid var(--border); border-radius: 6px; padding: 10px; margin-bottom: 10px; background: var(--bg); }
+  .grant-card .key { font: 13px var(--mono); font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .grant-card .key input { font-weight: 600; }
+  .sub { margin-left: 0; margin-top: 8px; }
+  .env-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; margin-bottom: 4px; align-items: center; }
+  .grant-row { border-top: 1px dashed var(--border); padding-top: 8px; margin-top: 8px; }
+  .grant-row-head { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; align-items: center; }
+  textarea#raw { width: 100%; height: 60vh; }
+  .hint { color: var(--muted); font-size: 12px; margin: 2px 0 10px; }
+  .banner { padding: 10px 14px; border-radius: 6px; margin-bottom: 14px; font-size: 13px; white-space: pre-wrap; }
+  .banner.err { background: rgba(179,38,30,.12); border: 1px solid var(--danger); color: var(--danger); }
+  .banner.ok { background: rgba(22,121,79,.12); border: 1px solid var(--ok); color: var(--ok); }
+  .banner.info { background: rgba(10,95,255,.08); border: 1px solid var(--accent); color: var(--fg); }
+  dialog { border: 1px solid var(--border); border-radius: 8px; padding: 0; background: var(--bg); color: var(--fg); max-width: 640px; width: 90vw; }
+  dialog::backdrop { background: rgba(0,0,0,.45); }
+  dialog .body { padding: 18px; max-height: 70vh; overflow: auto; }
+  dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--border); }
+  dialog h3 { margin: 0 0 10px; font-size: 14px; }
+  dialog ul { margin: 6px 0; padding-left: 18px; font: 12px var(--mono); }
+  dialog li.w { color: var(--danger); }
+  dialog li.n { color: var(--muted); }
+  code { font: 12px var(--mono); background: rgba(127,127,127,.15); padding: 1px 4px; border-radius: 3px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>lockbox policy</h1>
+  <span class="path" id="path"></span>
+  <span class="spacer"></span>
+  <button class="btn" id="reload-btn">Reload from disk</button>
+  <button class="btn primary" id="save-btn">Preview &amp; save</button>
+</header>
+<nav class="tabs">
+  <button data-tab="grants" class="active">Grants</button>
+  <button data-tab="catalogue">Catalogue</button>
+  <button data-tab="raw">Raw JSON</button>
+</nav>
+<main>
+  <div id="banner"></div>
+
+  <section class="tab active" data-tab="grants">
+    <h2>Projects</h2>
+    <p class="hint">Key is <code>host/org/repo</code>, lowercase, no <code>.git</code> (must also be inside a root, below).</p>
+    <div id="projects"></div>
+    <div class="row-add"><button class="btn small" id="add-project">+ project</button></div>
+
+    <h2>Folders</h2>
+    <p class="hint">Exact absolute directory, non-git places (ADR 0006): no subfolder match.</p>
+    <div id="folders"></div>
+    <div class="row-add"><button class="btn small" id="add-folder">+ folder</button></div>
+
+    <h2>Roots</h2>
+    <p class="hint">Checkout roots a project must live under.</p>
+    <table><tbody id="roots"></tbody></table>
+    <div class="row-add"><button class="btn small" id="add-root">+ root</button></div>
+  </section>
+
+  <section class="tab" data-tab="catalogue">
+    <h2>Defaults</h2>
+    <table><tbody>
+      <tr><th style="width:160px">ttl</th><td><input type="text" id="def-ttl" placeholder="8h, 30m, until-lock"></td></tr>
+      <tr><th>note</th><td><input type="text" id="def-note"></td></tr>
+    </tbody></table>
+
+    <h2>Accounts</h2>
+    <table>
+      <thead><tr><th>alias</th><th>provider</th><th>kind</th><th>id</th><th>note</th><th></th></tr></thead>
+      <tbody id="accounts"></tbody>
+    </table>
+    <div class="row-add"><button class="btn small" id="add-account">+ account</button></div>
+
+    <h2>Secrets</h2>
+    <table>
+      <thead><tr><th>name</th><th>provider</th><th>account</th><th>ref</th><th>ttl</th><th>note</th><th></th></tr></thead>
+      <tbody id="secrets"></tbody>
+    </table>
+    <div class="row-add"><button class="btn small" id="add-secret">+ secret</button></div>
+    <p class="hint">A <code>command</code>-provider secret has no account/ref; edit its <code>command</code>/<code>inherit</code>/<code>timeout</code> in Raw JSON.</p>
+
+    <h2>Servers</h2>
+    <table>
+      <thead><tr><th>name</th><th>kind</th><th>executable</th><th>args</th><th>inherit</th><th>note</th><th></th></tr></thead>
+      <tbody id="servers"></tbody>
+    </table>
+    <div class="row-add"><button class="btn small" id="add-server">+ server</button></div>
+    <p class="hint">args: comma-separated prefix, or the literal <code>any</code> (command kind only, needs executable <code>any</code> too). inherit: comma-separated env names.</p>
+
+    <h2>Remote aliases</h2>
+    <table><thead><tr><th>alias (lowercase host)</th><th>host</th><th></th></tr></thead><tbody id="aliases"></tbody></table>
+    <div class="row-add"><button class="btn small" id="add-alias">+ alias</button></div>
+  </section>
+
+  <section class="tab" data-tab="raw">
+    <p class="hint">The exact file content. Edits here apply to the other tabs once you switch away (parsed as JSON first).</p>
+    <textarea id="raw" spellcheck="false"></textarea>
+  </section>
+</main>
+
+<dialog id="confirm">
+  <div class="body" id="confirm-body"></div>
+  <div class="actions">
+    <button class="btn" id="confirm-cancel">Cancel</button>
+    <button class="btn primary" id="confirm-ok">Save</button>
+  </div>
+</dialog>
+
+<script>
+const token = new URLSearchParams(location.search).get('t') || '';
+let doc = {defaults:{}, accounts:{}, secrets:{}, servers:{}, roots:[], remote_aliases:{}, projects:{}, folders:{}};
+let activeTab = 'grants';
+
+function api(path, opts) {
+  opts = opts || {};
+  opts.headers = Object.assign({'X-Lockbox-Token': token}, opts.headers || {});
+  return fetch(path, opts).then(async r => {
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok && r.status !== 400) throw new Error(body.error || ('HTTP ' + r.status));
+    return body;
+  });
+}
+
+function banner(kind, text) {
+  const el = document.getElementById('banner');
+  if (!text) { el.innerHTML = ''; return; }
+  el.innerHTML = '<div class="banner ' + kind + '">' + escapeHTML(text) + '</div>';
+}
+
+function escapeHTML(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function ensureShape() {
+  doc.defaults = doc.defaults || {};
+  doc.accounts = doc.accounts || {};
+  doc.secrets = doc.secrets || {};
+  doc.servers = doc.servers || {};
+  doc.roots = doc.roots || [];
+  doc.remote_aliases = doc.remote_aliases || {};
+  doc.projects = doc.projects || {};
+  doc.folders = doc.folders || {};
+}
+
+function load() {
+  api('/api/policy').then(resp => {
+    document.getElementById('path').textContent = resp.exists ? '' : '(no policy file yet — starting a new one)';
+    if (resp.policy) {
+      try { doc = JSON.parse(JSON.stringify(resp.policy)); } catch (e) { doc = {}; }
+    } else {
+      doc = {};
+    }
+    ensureShape();
+    if (!resp.valid) {
+      banner('err', 'The file on disk does not currently pass `lockbox policy check`:\n' + (resp.error || '') +
+        (resp.policy ? '' : '\n\n(JSON itself is malformed; edit it in Raw JSON first.)'));
+      if (!resp.policy) document.getElementById('raw').value = resp.raw_text || '';
+    } else {
+      banner('', '');
+    }
+    renderAll();
+  }).catch(e => banner('err', 'Could not load the policy: ' + e.message));
+}
+
+function renderAll() {
+  renderDefaults(); renderAccounts(); renderSecrets(); renderServers();
+  renderRoots(); renderAliases(); renderGrants('projects'); renderGrants('folders');
+  renderRaw();
+}
+
+function renderRaw() { document.getElementById('raw').value = JSON.stringify(doc, null, 2); }
+
+function applyRawToDoc() {
+  const text = document.getElementById('raw').value;
+  try {
+    const parsed = JSON.parse(text);
+    doc = parsed; ensureShape();
+    banner('', '');
+    return true;
+  } catch (e) {
+    banner('err', 'Raw JSON tab: ' + e.message + ' — not applied to the other tabs yet.');
+    return false;
+  }
+}
+
+// ---- Defaults ----
+function renderDefaults() {
+  document.getElementById('def-ttl').value = doc.defaults.ttl || '';
+  document.getElementById('def-note').value = doc.defaults.note || '';
+}
+document.getElementById('def-ttl').addEventListener('input', e => { doc.defaults.ttl = e.target.value || undefined; if (!doc.defaults.ttl) delete doc.defaults.ttl; });
+document.getElementById('def-note').addEventListener('input', e => { doc.defaults.note = e.target.value || undefined; if (!doc.defaults.note) delete doc.defaults.note; });
+
+// ---- generic keyed-table helper ----
+function textCell(value, onChange, placeholder) {
+  const i = document.createElement('input');
+  i.type = 'text'; i.value = value || ''; if (placeholder) i.placeholder = placeholder;
+  i.addEventListener('input', () => onChange(i.value));
+  return i;
+}
+function selectCell(value, options, onChange) {
+  const s = document.createElement('select');
+  options.forEach(o => { const op = document.createElement('option'); op.value = o; op.textContent = o; if (o === value) op.selected = true; s.appendChild(op); });
+  s.addEventListener('change', () => onChange(s.value));
+  return s;
+}
+function td(el) { const t = document.createElement('td'); t.appendChild(el); return t; }
+function delBtn(onClick) {
+  const b = document.createElement('button'); b.className = 'btn small danger'; b.textContent = '✕'; b.title = 'delete';
+  b.addEventListener('click', onClick); return b;
+}
+
+// ---- Accounts ----
+function renderAccounts() {
+  const tb = document.getElementById('accounts'); tb.innerHTML = '';
+  Object.keys(doc.accounts).sort().forEach(alias => {
+    const a = doc.accounts[alias];
+    const tr = document.createElement('tr');
+    tr.appendChild(td(textCell(alias, v => renameKey(doc.accounts, alias, v, () => renderAll()))));
+    tr.appendChild(td(selectCell(a.provider, ['1password','keychain','env'], v => { a.provider = v; })));
+    tr.appendChild(td(textCell(a.kind, v => a.kind = v, 'desktop / login / file')));
+    tr.appendChild(td(textCell(a.id, v => a.id = v)));
+    tr.appendChild(td(textCell(a.note, v => setOrDelete(a, 'note', v))));
+    const delTd = document.createElement('td');
+    delTd.appendChild(delBtn(() => { delete doc.accounts[alias]; renderAccounts(); }));
+    tr.appendChild(delTd);
+    tb.appendChild(tr);
+  });
+}
+document.getElementById('add-account').addEventListener('click', () => {
+  let n = 'account', i = 1; while (doc.accounts[n]) n = 'account' + (++i);
+  doc.accounts[n] = {provider:'1password', kind:'desktop', id:''};
+  renderAccounts();
+});
+
+// ---- Secrets ----
+function renderSecrets() {
+  const tb = document.getElementById('secrets'); tb.innerHTML = '';
+  Object.keys(doc.secrets).sort().forEach(name => {
+    const s = doc.secrets[name];
+    const tr = document.createElement('tr');
+    tr.appendChild(td(textCell(name, v => renameKey(doc.secrets, name, v, () => renderAll()))));
+    tr.appendChild(td(selectCell(s.provider, ['1password','keychain','env','command'], v => { s.provider = v; })));
+    tr.appendChild(td(textCell(s.account, v => setOrDelete(s, 'account', v))));
+    tr.appendChild(td(textCell(s.ref, v => setOrDelete(s, 'ref', v), 'op://vault/item/field')));
+    tr.appendChild(td(textCell(s.ttl, v => setOrDelete(s, 'ttl', v), 'default')));
+    tr.appendChild(td(textCell(s.note, v => setOrDelete(s, 'note', v))));
+    const delTd = document.createElement('td');
+    delTd.appendChild(delBtn(() => { delete doc.secrets[name]; renderSecrets(); }));
+    tr.appendChild(delTd);
+    tb.appendChild(tr);
+  });
+}
+document.getElementById('add-secret').addEventListener('click', () => {
+  let n = 'secret', i = 1; while (doc.secrets[n]) n = 'secret' + (++i);
+  doc.secrets[n] = {provider:'1password', account:'', ref:''};
+  renderSecrets();
+});
+
+// ---- Servers ----
+function argsToText(args) { if (args === 'any') return 'any'; return (args || []).join(', '); }
+function textToArgs(t) { t = t.trim(); if (t === 'any') return 'any'; return t ? t.split(',').map(s => s.trim()).filter(Boolean) : []; }
+function renderServers() {
+  const tb = document.getElementById('servers'); tb.innerHTML = '';
+  Object.keys(doc.servers).sort().forEach(name => {
+    const s = doc.servers[name];
+    const tr = document.createElement('tr');
+    tr.appendChild(td(textCell(name, v => renameKey(doc.servers, name, v, () => renderAll()))));
+    tr.appendChild(td(selectCell(s.kind, ['mcp-stdio','command'], v => { s.kind = v; })));
+    tr.appendChild(td(textCell(s.executable, v => s.executable = v, '/abs/path or any')));
+    tr.appendChild(td(textCell(argsToText(s.args), v => s.args = textToArgs(v), 'a, b, c  or  any')));
+    tr.appendChild(td(textCell((s.inherit||[]).join(', '), v => s.inherit = v.trim() ? v.split(',').map(x=>x.trim()).filter(Boolean) : undefined)));
+    tr.appendChild(td(textCell(s.note, v => setOrDelete(s, 'note', v))));
+    const delTd = document.createElement('td');
+    delTd.appendChild(delBtn(() => { delete doc.servers[name]; renderServers(); }));
+    tr.appendChild(delTd);
+    tb.appendChild(tr);
+  });
+}
+document.getElementById('add-server').addEventListener('click', () => {
+  let n = 'server', i = 1; while (doc.servers[n]) n = 'server' + (++i);
+  doc.servers[n] = {kind:'command', executable:'', args:[]};
+  renderServers();
+});
+
+// ---- Roots ----
+function renderRoots() {
+  const tb = document.getElementById('roots'); tb.innerHTML = '';
+  doc.roots.forEach((r, idx) => {
+    const tr = document.createElement('tr');
+    tr.appendChild(td(textCell(r, v => doc.roots[idx] = v, '/abs/path')));
+    const delTd = document.createElement('td');
+    delTd.appendChild(delBtn(() => { doc.roots.splice(idx,1); renderRoots(); }));
+    tr.appendChild(delTd);
+    tb.appendChild(tr);
+  });
+}
+document.getElementById('add-root').addEventListener('click', () => { doc.roots.push(''); renderRoots(); });
+
+// ---- Remote aliases ----
+function renderAliases() {
+  const tb = document.getElementById('aliases'); tb.innerHTML = '';
+  Object.keys(doc.remote_aliases).sort().forEach(k => {
+    const tr = document.createElement('tr');
+    tr.appendChild(td(textCell(k, v => renameKey(doc.remote_aliases, k, v, () => renderAliases()))));
+    tr.appendChild(td(textCell(doc.remote_aliases[k], v => doc.remote_aliases[k] = v)));
+    const delTd = document.createElement('td');
+    delTd.appendChild(delBtn(() => { delete doc.remote_aliases[k]; renderAliases(); }));
+    tr.appendChild(delTd);
+    tb.appendChild(tr);
+  });
+}
+document.getElementById('add-alias').addEventListener('click', () => {
+  let n = 'alias', i = 1; while (doc.remote_aliases[n]) n = 'alias' + (++i);
+  doc.remote_aliases[n] = ''; renderAliases();
+});
+
+// ---- shared helpers ----
+function setOrDelete(obj, key, v) { if (v) obj[key] = v; else delete obj[key]; }
+function renameKey(obj, oldKey, newKey, after) {
+  if (!newKey || newKey === oldKey || obj[newKey] !== undefined) { after(); return; }
+  obj[newKey] = obj[oldKey]; delete obj[oldKey]; after();
+}
+
+// ---- Grants (projects / folders) ----
+function renderGrants(section) {
+  const host = document.getElementById(section);
+  host.innerHTML = '';
+  const serverNames = Object.keys(doc.servers).sort();
+  const secretNames = Object.keys(doc.secrets).sort();
+  Object.keys(doc[section]).sort().forEach(key => {
+    const grants = doc[section][key];
+    const card = document.createElement('div'); card.className = 'grant-card';
+    const head = document.createElement('div'); head.className = 'key';
+    head.appendChild(textCell(key, v => renameKey(doc[section], key, v, () => renderGrants(section)),
+      section === 'projects' ? 'host/org/repo' : '/abs/exact/folder'));
+    const delKey = delBtn(() => { delete doc[section][key]; renderGrants(section); });
+    head.appendChild(delKey);
+    card.appendChild(head);
+
+    const sub = document.createElement('div'); sub.className = 'sub';
+    grants.forEach((g, gi) => sub.appendChild(renderGrantRow(section, key, grants, g, gi, serverNames, secretNames)));
+    card.appendChild(sub);
+
+    const addGrant = document.createElement('button');
+    addGrant.className = 'btn small row-add'; addGrant.textContent = '+ grant (server)';
+    addGrant.addEventListener('click', () => { grants.push({server: serverNames[0] || '', env: {}}); renderGrants(section); });
+    card.appendChild(addGrant);
+    host.appendChild(card);
+  });
+}
+
+function renderGrantRow(section, key, grants, g, gi, serverNames, secretNames) {
+  const row = document.createElement('div'); row.className = 'grant-row';
+  const headRow = document.createElement('div'); headRow.className = 'grant-row-head';
+  headRow.appendChild(selectCell(g.server, serverNames.length ? serverNames : [g.server || ''], v => g.server = v));
+  headRow.appendChild(textCell(g.note, v => setOrDelete(g, 'note', v), 'note (optional)'));
+  headRow.appendChild(delBtn(() => { grants.splice(gi,1); renderGrants(section); }));
+  row.appendChild(headRow);
+
+  g.env = g.env || {};
+  const envHost = document.createElement('div'); envHost.style.marginTop = '6px';
+  Object.keys(g.env).sort().forEach(v => {
+    const er = document.createElement('div'); er.className = 'env-row';
+    er.appendChild(textCell(v, nv => renameKey(g.env, v, nv, () => renderGrants(section)), 'ENV_VAR'));
+    er.appendChild(selectCell(g.env[v], secretNames.length ? secretNames : [g.env[v] || ''], nv => g.env[v] = nv));
+    er.appendChild(delBtn(() => { delete g.env[v]; renderGrants(section); }));
+    envHost.appendChild(er);
+  });
+  row.appendChild(envHost);
+
+  const addEnv = document.createElement('button');
+  addEnv.className = 'btn small'; addEnv.textContent = '+ env var';
+  addEnv.addEventListener('click', () => {
+    let n = 'ENV', i = 1; while (g.env[n]) n = 'ENV' + (++i);
+    g.env[n] = secretNames[0] || ''; renderGrants(section);
+  });
+  row.appendChild(addEnv);
+  return row;
+}
+
+document.getElementById('add-project').addEventListener('click', () => {
+  const k = prompt('Project key (host/org/repo, lowercase, no .git):'); if (!k) return;
+  if (doc.projects[k]) { renderGrants('projects'); return; }
+  doc.projects[k] = []; renderGrants('projects');
+});
+document.getElementById('add-folder').addEventListener('click', () => {
+  const k = prompt('Exact absolute folder path:'); if (!k) return;
+  if (doc.folders[k]) { renderGrants('folders'); return; }
+  doc.folders[k] = []; renderGrants('folders');
+});
+
+// ---- Tabs ----
+document.querySelectorAll('nav.tabs button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    if (activeTab === 'raw' && btn.dataset.tab !== 'raw') { if (!applyRawToDoc()) return; renderAll(); }
+    activeTab = btn.dataset.tab;
+    document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('active', b === btn));
+    document.querySelectorAll('section.tab').forEach(s => s.classList.toggle('active', s.dataset.tab === activeTab));
+    if (activeTab === 'raw') renderRaw();
+  });
+});
+
+// ---- Save flow ----
+const dialog = document.getElementById('confirm');
+document.getElementById('reload-btn').addEventListener('click', load);
+document.getElementById('save-btn').addEventListener('click', () => {
+  if (activeTab === 'raw' && !applyRawToDoc()) return;
+  const text = JSON.stringify(doc, null, 2);
+  api('/api/preview', {method:'POST', body: text}).then(resp => {
+    if (!resp.valid) {
+      banner('err', 'policy check failed; nothing was written:\n' + resp.error);
+      return;
+    }
+    showConfirm(resp, text);
+  }).catch(e => banner('err', 'Preview failed: ' + e.message));
+});
+
+function showConfirm(resp, text) {
+  const body = document.getElementById('confirm-body');
+  let html = '<h3>Save this policy?</h3>';
+  if (resp.compared_to_nothing) html += '<p class="hint">No existing valid policy to compare against — everything below is shown as new.</p>';
+  if (resp.widened && resp.widened.length) {
+    html += '<p><strong>Widening</strong> (needs your approval at the unlock terminal on <code>lockbox reload</code>):</p><ul>' +
+      resp.widened.map(w => '<li class="w">' + escapeHTML(w) + '</li>').join('') + '</ul>';
+  }
+  if (resp.narrowed && resp.narrowed.length) {
+    html += '<p>Narrowing (applies immediately):</p><ul>' + resp.narrowed.map(n => '<li class="n">' + escapeHTML(n) + '</li>').join('') + '</ul>';
+  }
+  if (!(resp.widened||[]).length && !(resp.narrowed||[]).length) html += '<p class="hint">No capability changes (notes/formatting only).</p>';
+  body.innerHTML = html;
+  dialog.showModal();
+  document.getElementById('confirm-ok').onclick = () => {
+    dialog.close();
+    api('/api/save', {method:'POST', body: text}).then(sresp => {
+      if (!sresp.ok) { banner('err', 'Save failed:\n' + sresp.error); return; }
+      banner('ok', 'Saved (policy ' + sresp.hash + (sresp.backup ? ', previous file kept at ' + sresp.backup : '') +
+        ').\nRun `lockbox reload` to apply it. A widening change still waits for your approval on the unlock terminal.');
+      load();
+    }).catch(e => banner('err', 'Save failed: ' + e.message));
+  };
+  document.getElementById('confirm-cancel').onclick = () => dialog.close();
+}
+
+load();
+</script>
+</body>
+</html>
