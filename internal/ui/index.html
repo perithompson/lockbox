@@ -1,0 +1,717 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>lockbox policy</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1b1f23; --muted: #6a737d; --faint: #8d97a1; --border: #e1e5ea; --border-strong: #c9d0d8;
+    --accent: #2457ff; --accent-fg: #ffffff; --accent-tint: #eef2ff;
+    --danger: #c22b1f; --danger-tint: #fdecea; --ok: #15804a; --ok-tint: #e9f7f0;
+    --panel: #ffffff; --well: #f6f7f9; --shadow: 0 1px 2px rgba(16,24,40,.04), 0 1px 1px rgba(16,24,40,.03);
+    --shadow-md: 0 4px 14px rgba(16,24,40,.08), 0 1px 3px rgba(16,24,40,.06);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    --radius: 9px; --radius-sm: 6px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0b0d11; --fg: #e7ebf0; --muted: #949ea8; --faint: #6b7480; --border: #262b32; --border-strong: #353c45;
+      --accent: #5b8bff; --accent-fg: #0b0d11; --accent-tint: #15203f;
+      --danger: #ff6b61; --danger-tint: #311414; --ok: #3ddc8a; --ok-tint: #0e2419;
+      --panel: #11141a; --well: #161a21; --shadow: 0 1px 2px rgba(0,0,0,.4); --shadow-md: 0 8px 24px rgba(0,0,0,.45);
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--well); color: var(--fg); font: 14px/1.55 var(--sans);
+    -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+  }
+  ::selection { background: var(--accent-tint); }
+  header {
+    display: flex; align-items: center; gap: 14px; padding: 13px 20px; background: var(--bg);
+    border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 5; flex-wrap: wrap;
+    box-shadow: var(--shadow);
+  }
+  header h1 { font-size: 15px; margin: 0; font-weight: 700; letter-spacing: -.01em; display: flex; align-items: center; gap: 8px; }
+  header h1::before {
+    content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-tint); flex: none;
+  }
+  header .path { color: var(--faint); font: 12px/1.4 var(--mono); overflow-wrap: anywhere; }
+  header .spacer { flex: 1; }
+  nav.tabs { display: flex; gap: 2px; padding: 4px; margin: 14px auto 0; max-width: 1100px; width: calc(100% - 40px); background: var(--border); border-radius: 10px; }
+  nav.tabs button {
+    background: none; border: none; color: var(--muted); padding: 8px 16px; border-radius: 8px; cursor: pointer;
+    font: 600 13px var(--sans); flex: 1; transition: background .12s ease, color .12s ease;
+  }
+  nav.tabs button:hover { color: var(--fg); }
+  nav.tabs button.active { background: var(--panel); color: var(--fg); box-shadow: var(--shadow); }
+  main { padding: 16px 20px 64px; max-width: 1100px; margin: 0 auto; }
+  section.tab { display: none; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px 22px; box-shadow: var(--shadow); }
+  section.tab.active { display: block; }
+  h2 {
+    font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--faint); font-weight: 700;
+    margin: 28px 0 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border);
+  }
+  h2:first-child { margin-top: 0; }
+  .table-card { border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; margin-bottom: 10px; background: var(--bg); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 8px 10px; vertical-align: top; }
+  th { color: var(--faint); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; background: var(--well); border-bottom: 1px solid var(--border); }
+  tbody tr + tr { border-top: 1px solid var(--border); }
+  tbody tr:hover { background: var(--well); }
+  td:last-child, th:last-child { width: 1%; white-space: nowrap; }
+  input[type=text], input[type=number], select, textarea {
+    width: 100%; background: var(--bg); color: var(--fg); border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm); padding: 6px 8px; font: 13px var(--mono); transition: border-color .12s ease, box-shadow .12s ease;
+  }
+  input[type=text]::placeholder, textarea::placeholder { color: var(--faint); }
+  input[type=text]:hover, select:hover, textarea:hover { border-color: var(--muted); }
+  input[type=text]:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-tint); }
+  select { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 16px) center, calc(100% - 11px) center; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; padding-right: 26px; }
+  button { font: 13px var(--sans); cursor: pointer; }
+  button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .btn {
+    background: var(--bg); border: 1px solid var(--border-strong); color: var(--fg); border-radius: var(--radius-sm);
+    padding: 7px 14px; font-weight: 600; transition: background .12s ease, border-color .12s ease, transform .05s ease; box-shadow: var(--shadow);
+  }
+  .btn:hover { border-color: var(--muted); background: var(--well); }
+  .btn:active { transform: translateY(1px); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+  .btn.primary:hover { filter: brightness(1.08); background: var(--accent); }
+  .btn.danger { color: var(--danger); box-shadow: none; }
+  .btn.danger:hover { background: var(--danger-tint); border-color: var(--danger); }
+  .btn.small { padding: 4px 10px; font-size: 12px; box-shadow: none; }
+  .row-add { margin: 6px 0 18px; }
+  .grant-card {
+    border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius-sm);
+    padding: 12px 14px; margin-bottom: 12px; background: var(--bg); box-shadow: var(--shadow);
+  }
+  .grant-card .key { font: 13px var(--mono); font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .grant-card .key input { font-weight: 700; }
+  .sub { margin-left: 0; margin-top: 4px; }
+  .env-row {
+    display: grid; grid-template-columns: 1fr auto 1fr auto; gap: 8px; margin-bottom: 6px; align-items: center;
+    background: var(--well); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 6px 8px;
+  }
+  .env-row::after { content: none; }
+  .env-arrow { color: var(--faint); font-size: 12px; }
+  .grant-row { border-top: 1px dashed var(--border); padding-top: 10px; margin-top: 10px; }
+  .grant-row-head { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: center; margin-bottom: 4px; }
+  textarea#raw { width: 100%; height: 60vh; border-radius: var(--radius-sm); line-height: 1.5; }
+  .hint { color: var(--faint); font-size: 12.5px; margin: 2px 0 12px; line-height: 1.5; }
+  .banner {
+    padding: 11px 16px; border-radius: var(--radius-sm); margin-bottom: 16px; font-size: 13px; white-space: pre-wrap;
+    border: 1px solid var(--border); box-shadow: var(--shadow); line-height: 1.5;
+  }
+  .banner.err { background: var(--danger-tint); border-color: var(--danger); color: var(--danger); }
+  .banner.ok { background: var(--ok-tint); border-color: var(--ok); color: var(--ok); }
+  .banner.info { background: var(--accent-tint); border-color: var(--accent); color: var(--fg); }
+  dialog { border: 1px solid var(--border); border-radius: var(--radius); padding: 0; background: var(--panel); color: var(--fg); max-width: 640px; width: 90vw; box-shadow: var(--shadow-md); }
+  dialog::backdrop { background: rgba(10,13,18,.5); backdrop-filter: blur(1px); }
+  dialog .body { padding: 20px 22px; max-height: 70vh; overflow: auto; }
+  dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 22px; border-top: 1px solid var(--border); background: var(--well); border-radius: 0 0 var(--radius) var(--radius); }
+  dialog h3 { margin: 0 0 12px; font-size: 15px; }
+  dialog ul { margin: 6px 0 14px; padding-left: 0; font: 12px var(--mono); list-style: none; }
+  dialog li { padding: 3px 0 3px 18px; position: relative; }
+  dialog li.w::before { content: "+"; position: absolute; left: 0; font-weight: 700; color: var(--danger); }
+  dialog li.n::before { content: "\2212"; position: absolute; left: 0; font-weight: 700; color: var(--muted); }
+  dialog li.w { color: var(--danger); }
+  dialog li.n { color: var(--muted); }
+  code { font: 12px var(--mono); background: var(--accent-tint); color: var(--fg); padding: 2px 5px; border-radius: 4px; }
+
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px;
+    font-weight: 600; font-size: 12.5px; border: 1px solid var(--border-strong); background: var(--bg); box-shadow: none;
+  }
+  .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex: none; }
+  .pill.ok { color: var(--ok); border-color: var(--ok); background: var(--ok-tint); }
+  .pill.ok::before { background: var(--ok); }
+  .pill.warn { color: var(--danger); border-color: var(--danger); background: var(--danger-tint); }
+  .pill.warn::before { background: var(--danger); box-shadow: 0 0 0 3px var(--danger-tint); }
+  dialog p { margin: 0 0 10px; }
+  .browse-btn { flex: none; width: auto; padding: 6px 9px; font-size: 13px; }
+  .path-row { display: flex; gap: 6px; align-items: center; }
+  .path-row input { flex: 1; }
+  #picker { max-width: 560px; }
+  .crumb { font: 12px var(--mono); color: var(--muted); padding: 10px 22px 0; word-break: break-all; }
+  .picker-nav { display: flex; gap: 8px; padding: 10px 22px 0; }
+  .picker-nav input { flex: 1; }
+  .picker-list { list-style: none; margin: 10px 22px 0; padding: 0; max-height: 300px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+  .picker-list li + li { border-top: 1px solid var(--border); }
+  .picker-list button {
+    width: 100%; text-align: left; background: none; border: none; padding: 9px 12px; color: var(--fg);
+    font: 13px var(--mono); display: flex; align-items: center; gap: 8px;
+  }
+  .picker-list button:hover { background: var(--well); }
+  .picker-list button::before { content: "\1F4C1"; font-size: 12px; opacity: .7; }
+  .picker-empty { padding: 16px 22px; color: var(--faint); font-size: 12.5px; }
+  .snippet { background: var(--well); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; font: 12px var(--mono); white-space: pre-wrap; margin: 8px 0 12px; }
+  .limits { color: var(--faint); font-size: 11.5px; margin: 10px 0 0; padding-left: 16px; }
+  .limits li { margin-bottom: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>lockbox policy</h1>
+  <span class="path" id="path"></span>
+  <span class="spacer"></span>
+  <button class="pill" id="guard-pill" title="Can agents modify the policy file? Click for details.">Guard: checking…</button>
+  <button class="btn" id="reload-btn">Reload from disk</button>
+  <button class="btn primary" id="save-btn">Preview &amp; save</button>
+</header>
+<nav class="tabs">
+  <button data-tab="grants" class="active">Grants</button>
+  <button data-tab="catalogue">Catalogue</button>
+  <button data-tab="raw">Raw JSON</button>
+</nav>
+<main>
+  <div id="guard-banner"></div>
+  <div id="banner"></div>
+
+  <section class="tab active" data-tab="grants">
+    <h2>Projects</h2>
+    <p class="hint">Key is <code>host/org/repo</code>, lowercase, no <code>.git</code> (must also be inside a root, below).</p>
+    <div id="projects"></div>
+    <div class="row-add"><button class="btn small" id="add-project">+ project</button></div>
+
+    <h2>Folders</h2>
+    <p class="hint">Exact absolute directory, non-git places (ADR 0006): no subfolder match.</p>
+    <div id="folders"></div>
+    <div class="row-add"><button class="btn small" id="add-folder">+ folder</button></div>
+
+    <h2>Roots</h2>
+    <p class="hint">Checkout roots a project must live under.</p>
+    <div class="table-card"><table><tbody id="roots"></tbody></table></div>
+    <div class="row-add"><button class="btn small" id="add-root">+ root</button></div>
+  </section>
+
+  <section class="tab" data-tab="catalogue">
+    <h2>Defaults</h2>
+    <div class="table-card"><table><tbody>
+      <tr><th style="width:160px">ttl</th><td><input type="text" id="def-ttl" placeholder="8h, 30m, until-lock"></td></tr>
+      <tr><th>note</th><td><input type="text" id="def-note"></td></tr>
+    </tbody></table></div>
+
+    <h2>Accounts</h2>
+    <div class="table-card"><table>
+      <thead><tr><th>alias</th><th>provider</th><th>kind</th><th>id</th><th>note</th><th></th></tr></thead>
+      <tbody id="accounts"></tbody>
+    </table></div>
+    <div class="row-add"><button class="btn small" id="add-account">+ account</button></div>
+
+    <h2>Secrets</h2>
+    <div class="table-card"><table>
+      <thead><tr><th>name</th><th>provider</th><th>account</th><th>ref</th><th>ttl</th><th>note</th><th></th></tr></thead>
+      <tbody id="secrets"></tbody>
+    </table></div>
+    <div class="row-add"><button class="btn small" id="add-secret">+ secret</button></div>
+    <p class="hint">A <code>command</code>-provider secret has no account/ref; edit its <code>command</code>/<code>inherit</code>/<code>timeout</code> in Raw JSON.</p>
+
+    <h2>Servers</h2>
+    <div class="table-card"><table>
+      <thead><tr><th>name</th><th>kind</th><th>executable</th><th>args</th><th>inherit</th><th>note</th><th></th></tr></thead>
+      <tbody id="servers"></tbody>
+    </table></div>
+    <div class="row-add"><button class="btn small" id="add-server">+ server</button></div>
+    <p class="hint">args: comma-separated prefix, or the literal <code>any</code> (command kind only, needs executable <code>any</code> too). inherit: comma-separated env names.</p>
+
+    <h2>Remote aliases</h2>
+    <div class="table-card"><table><thead><tr><th>alias (lowercase host)</th><th>host</th><th></th></tr></thead><tbody id="aliases"></tbody></table></div>
+    <div class="row-add"><button class="btn small" id="add-alias">+ alias</button></div>
+  </section>
+
+  <section class="tab" data-tab="raw">
+    <p class="hint">The exact file content. Edits here apply to the other tabs once you switch away (parsed as JSON first).</p>
+    <textarea id="raw" spellcheck="false"></textarea>
+  </section>
+</main>
+
+<dialog id="confirm">
+  <div class="body" id="confirm-body"></div>
+  <div class="actions">
+    <button class="btn" id="confirm-cancel">Cancel</button>
+    <button class="btn primary" id="confirm-ok">Save</button>
+  </div>
+</dialog>
+
+<dialog id="guard">
+  <div class="body" id="guard-body"></div>
+  <div class="actions">
+    <button class="btn" id="guard-copy">Copy snippet</button>
+    <button class="btn primary" id="guard-close">Close</button>
+  </div>
+</dialog>
+
+<dialog id="picker">
+  <div class="crumb" id="picker-path"></div>
+  <div class="picker-nav">
+    <button class="btn browse-btn" id="picker-up" title="Up">&uarr;</button>
+    <input type="text" id="picker-input" placeholder="Type or paste an absolute path, then press Enter">
+  </div>
+  <ul class="picker-list" id="picker-list"></ul>
+  <div class="actions">
+    <button class="btn" id="picker-cancel">Cancel</button>
+    <button class="btn primary" id="picker-select">Select this folder</button>
+  </div>
+</dialog>
+
+<script>
+const token = new URLSearchParams(location.search).get('t') || '';
+let doc = {defaults:{}, accounts:{}, secrets:{}, servers:{}, roots:[], remote_aliases:{}, projects:{}, folders:{}};
+let activeTab = 'grants';
+
+function api(path, opts) {
+  opts = opts || {};
+  opts.headers = Object.assign({'X-Lockbox-Token': token}, opts.headers || {});
+  return fetch(path, opts).then(async r => {
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok && r.status !== 400) throw new Error(body.error || ('HTTP ' + r.status));
+    return body;
+  });
+}
+
+function banner(kind, text) {
+  const el = document.getElementById('banner');
+  if (!text) { el.innerHTML = ''; return; }
+  el.innerHTML = '<div class="banner ' + kind + '">' + escapeHTML(text) + '</div>';
+}
+
+function escapeHTML(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+// ---- Guard healthcheck: can agents modify the policy file? ----
+let lastGuard = null;
+function loadGuard() {
+  api('/api/guard').then(resp => {
+    lastGuard = resp;
+    const pill = document.getElementById('guard-pill');
+    const gb = document.getElementById('guard-banner');
+    if (resp.protected) {
+      pill.className = 'pill ok'; pill.textContent = 'Guard: protected';
+      gb.innerHTML = '';
+    } else {
+      pill.className = 'pill warn'; pill.textContent = 'Guard: agents can edit the policy';
+      gb.innerHTML = '<div class="banner err">' + escapeHTML(resp.note) +
+        ' <a href="#" id="guard-banner-link" style="color:inherit">Show how to fix it →</a></div>';
+      const link = document.getElementById('guard-banner-link');
+      if (link) link.addEventListener('click', e => { e.preventDefault(); showGuard(); });
+    }
+  }).catch(e => {
+    const pill = document.getElementById('guard-pill');
+    pill.className = 'pill'; pill.textContent = 'Guard: unknown (' + e.message + ')';
+  });
+}
+function showGuard() {
+  if (!lastGuard) return;
+  const g = lastGuard;
+  let html = '<h3>' + (g.protected ? 'Agents are blocked from the policy file' : 'Agents can read and edit the policy file') + '</h3>';
+  html += '<p>' + escapeHTML(g.note) + '</p>';
+  if (g.present_rules && g.present_rules.length) {
+    html += '<p>Already present:</p><ul>' + g.present_rules.map(r => '<li class="n">' + escapeHTML(r) + '</li>').join('') + '</ul>';
+  }
+  if (g.missing_rules && g.missing_rules.length) {
+    html += '<p>Missing (the file guard):</p><ul>' + g.missing_rules.map(r => '<li class="w">' + escapeHTML(r) + '</li>').join('') + '</ul>';
+  }
+  if (g.missing_convenience_rules && g.missing_convenience_rules.length) {
+    html += '<p>Missing (optional convenience only):</p><ul>' + g.missing_convenience_rules.map(r => '<li class="n">' + escapeHTML(r) + '</li>').join('') + '</ul>';
+  }
+  if (g.snippet) {
+    html += '<p>Add this to <code>~/.claude/settings.json</code> (merge the <code>deny</code> array if you already have one):</p><div class="snippet">' + escapeHTML(g.snippet) + '</div>';
+  }
+  html += '<p>Checked: ' + g.checked_files.map(f => escapeHTML(f.path) + (f.exists ? '' : ' (not found)') + (f.error ? ' — ' + escapeHTML(f.error) : '')).join(', ') + '</p>';
+  if (g.limitations && g.limitations.length) {
+    html += '<ul class="limits">' + g.limitations.map(l => '<li>' + escapeHTML(l) + '</li>').join('') + '</ul>';
+  }
+  document.getElementById('guard-body').innerHTML = html;
+  document.getElementById('guard').showModal();
+}
+document.getElementById('guard-pill').addEventListener('click', showGuard);
+document.getElementById('guard-close').addEventListener('click', () => document.getElementById('guard').close());
+document.getElementById('guard-copy').addEventListener('click', () => {
+  if (lastGuard && lastGuard.snippet) navigator.clipboard.writeText(lastGuard.snippet).catch(() => {});
+});
+
+// ---- Folder/root picker (server-side directory listing; see /api/browse) ----
+let pickerOnSelect = null;
+function openPicker(start, onSelect) {
+  pickerOnSelect = onSelect;
+  document.getElementById('picker').showModal();
+  pickerLoad(start || '', '');
+}
+function pickerLoad(path, enter) {
+  const qs = new URLSearchParams(); if (path) qs.set('path', path); if (enter) qs.set('enter', enter);
+  api('/api/browse?' + qs.toString()).then(resp => {
+    document.getElementById('picker-path').textContent = resp.path + (resp.error ? '  (' + resp.error + ')' : '');
+    document.getElementById('picker-input').value = resp.path;
+    document.getElementById('picker-up').disabled = !resp.parent;
+    document.getElementById('picker').dataset.path = resp.path;
+    document.getElementById('picker').dataset.parent = resp.parent || '';
+    const list = document.getElementById('picker-list');
+    list.innerHTML = '';
+    if (!resp.dirs || !resp.dirs.length) {
+      const li = document.createElement('li');
+      li.innerHTML = '<div class="picker-empty">No subfolders here.</div>';
+      list.appendChild(li);
+    } else {
+      resp.dirs.forEach(name => {
+        const li = document.createElement('li');
+        const b = document.createElement('button');
+        b.type = 'button'; b.textContent = name;
+        b.addEventListener('click', () => pickerLoad(resp.path, name));
+        li.appendChild(b);
+        list.appendChild(li);
+      });
+    }
+  }).catch(e => { document.getElementById('picker-path').textContent = 'error: ' + e.message; });
+}
+document.getElementById('picker-up').addEventListener('click', () => {
+  const parent = document.getElementById('picker').dataset.parent;
+  if (parent) pickerLoad(parent, '');
+});
+document.getElementById('picker-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); pickerLoad(e.target.value, ''); }
+});
+document.getElementById('picker-select').addEventListener('click', () => {
+  const path = document.getElementById('picker').dataset.path;
+  document.getElementById('picker').close();
+  if (pickerOnSelect && path) pickerOnSelect(path);
+});
+document.getElementById('picker-cancel').addEventListener('click', () => document.getElementById('picker').close());
+
+function ensureShape() {
+  doc.defaults = doc.defaults || {};
+  doc.accounts = doc.accounts || {};
+  doc.secrets = doc.secrets || {};
+  doc.servers = doc.servers || {};
+  doc.roots = doc.roots || [];
+  doc.remote_aliases = doc.remote_aliases || {};
+  doc.projects = doc.projects || {};
+  doc.folders = doc.folders || {};
+}
+
+function load() {
+  api('/api/policy').then(resp => {
+    document.getElementById('path').textContent = resp.exists ? '' : '(no policy file yet — starting a new one)';
+    if (resp.policy) {
+      try { doc = JSON.parse(JSON.stringify(resp.policy)); } catch (e) { doc = {}; }
+    } else {
+      doc = {};
+    }
+    ensureShape();
+    if (!resp.valid) {
+      banner('err', 'The file on disk does not currently pass `lockbox policy check`:\n' + (resp.error || '') +
+        (resp.policy ? '' : '\n\n(JSON itself is malformed; edit it in Raw JSON first.)'));
+      if (!resp.policy) document.getElementById('raw').value = resp.raw_text || '';
+    } else {
+      banner('', '');
+    }
+    renderAll();
+  }).catch(e => banner('err', 'Could not load the policy: ' + e.message));
+}
+
+function renderAll() {
+  renderDefaults(); renderAccounts(); renderSecrets(); renderServers();
+  renderRoots(); renderAliases(); renderGrants('projects'); renderGrants('folders');
+  renderRaw();
+}
+
+function renderRaw() { document.getElementById('raw').value = JSON.stringify(doc, null, 2); }
+
+function applyRawToDoc() {
+  const text = document.getElementById('raw').value;
+  try {
+    const parsed = JSON.parse(text);
+    doc = parsed; ensureShape();
+    banner('', '');
+    return true;
+  } catch (e) {
+    banner('err', 'Raw JSON tab: ' + e.message + ' — not applied to the other tabs yet.');
+    return false;
+  }
+}
+
+// ---- Defaults ----
+function renderDefaults() {
+  document.getElementById('def-ttl').value = doc.defaults.ttl || '';
+  document.getElementById('def-note').value = doc.defaults.note || '';
+}
+document.getElementById('def-ttl').addEventListener('input', e => { doc.defaults.ttl = e.target.value || undefined; if (!doc.defaults.ttl) delete doc.defaults.ttl; });
+document.getElementById('def-note').addEventListener('input', e => { doc.defaults.note = e.target.value || undefined; if (!doc.defaults.note) delete doc.defaults.note; });
+
+// ---- generic keyed-table helper ----
+function textCell(value, onChange, placeholder) {
+  const i = document.createElement('input');
+  i.type = 'text'; i.value = value || ''; if (placeholder) i.placeholder = placeholder;
+  i.addEventListener('input', () => onChange(i.value));
+  return i;
+}
+function selectCell(value, options, onChange) {
+  const s = document.createElement('select');
+  options.forEach(o => { const op = document.createElement('option'); op.value = o; op.textContent = o; if (o === value) op.selected = true; s.appendChild(op); });
+  s.addEventListener('change', () => onChange(s.value));
+  return s;
+}
+function td(el) { const t = document.createElement('td'); t.appendChild(el); return t; }
+function delBtn(onClick) {
+  const b = document.createElement('button'); b.className = 'btn small danger'; b.textContent = '✕'; b.title = 'delete';
+  b.addEventListener('click', onClick); return b;
+}
+
+// ---- Accounts ----
+function renderAccounts() {
+  const tb = document.getElementById('accounts'); tb.innerHTML = '';
+  Object.keys(doc.accounts).sort().forEach(alias => {
+    const a = doc.accounts[alias];
+    const tr = document.createElement('tr');
+    tr.appendChild(td(textCell(alias, v => renameKey(doc.accounts, alias, v, () => renderAll()))));
+    tr.appendChild(td(selectCell(a.provider, ['1password','keychain','env'], v => { a.provider = v; })));
+    tr.appendChild(td(textCell(a.kind, v => a.kind = v, 'desktop / login / file')));
+    tr.appendChild(td(textCell(a.id, v => a.id = v)));
+    tr.appendChild(td(textCell(a.note, v => setOrDelete(a, 'note', v))));
+    const delTd = document.createElement('td');
+    delTd.appendChild(delBtn(() => { delete doc.accounts[alias]; renderAccounts(); }));
+    tr.appendChild(delTd);
+    tb.appendChild(tr);
+  });
+}
+document.getElementById('add-account').addEventListener('click', () => {
+  let n = 'account', i = 1; while (doc.accounts[n]) n = 'account' + (++i);
+  doc.accounts[n] = {provider:'1password', kind:'desktop', id:''};
+  renderAccounts();
+});
+
+// ---- Secrets ----
+function renderSecrets() {
+  const tb = document.getElementById('secrets'); tb.innerHTML = '';
+  Object.keys(doc.secrets).sort().forEach(name => {
+    const s = doc.secrets[name];
+    const tr = document.createElement('tr');
+    tr.appendChild(td(textCell(name, v => renameKey(doc.secrets, name, v, () => renderAll()))));
+    tr.appendChild(td(selectCell(s.provider, ['1password','keychain','env','command'], v => { s.provider = v; })));
+    tr.appendChild(td(textCell(s.account, v => setOrDelete(s, 'account', v))));
+    tr.appendChild(td(textCell(s.ref, v => setOrDelete(s, 'ref', v), 'op://vault/item/field')));
+    tr.appendChild(td(textCell(s.ttl, v => setOrDelete(s, 'ttl', v), 'default')));
+    tr.appendChild(td(textCell(s.note, v => setOrDelete(s, 'note', v))));
+    const delTd = document.createElement('td');
+    delTd.appendChild(delBtn(() => { delete doc.secrets[name]; renderSecrets(); }));
+    tr.appendChild(delTd);
+    tb.appendChild(tr);
+  });
+}
+document.getElementById('add-secret').addEventListener('click', () => {
+  let n = 'secret', i = 1; while (doc.secrets[n]) n = 'secret' + (++i);
+  doc.secrets[n] = {provider:'1password', account:'', ref:''};
+  renderSecrets();
+});
+
+// ---- Servers ----
+function argsToText(args) { if (args === 'any') return 'any'; return (args || []).join(', '); }
+function textToArgs(t) { t = t.trim(); if (t === 'any') return 'any'; return t ? t.split(',').map(s => s.trim()).filter(Boolean) : []; }
+function renderServers() {
+  const tb = document.getElementById('servers'); tb.innerHTML = '';
+  Object.keys(doc.servers).sort().forEach(name => {
+    const s = doc.servers[name];
+    const tr = document.createElement('tr');
+    tr.appendChild(td(textCell(name, v => renameKey(doc.servers, name, v, () => renderAll()))));
+    tr.appendChild(td(selectCell(s.kind, ['mcp-stdio','command'], v => { s.kind = v; })));
+    tr.appendChild(td(textCell(s.executable, v => s.executable = v, '/abs/path or any')));
+    tr.appendChild(td(textCell(argsToText(s.args), v => s.args = textToArgs(v), 'a, b, c  or  any')));
+    tr.appendChild(td(textCell((s.inherit||[]).join(', '), v => s.inherit = v.trim() ? v.split(',').map(x=>x.trim()).filter(Boolean) : undefined)));
+    tr.appendChild(td(textCell(s.note, v => setOrDelete(s, 'note', v))));
+    const delTd = document.createElement('td');
+    delTd.appendChild(delBtn(() => { delete doc.servers[name]; renderServers(); }));
+    tr.appendChild(delTd);
+    tb.appendChild(tr);
+  });
+}
+document.getElementById('add-server').addEventListener('click', () => {
+  let n = 'server', i = 1; while (doc.servers[n]) n = 'server' + (++i);
+  doc.servers[n] = {kind:'command', executable:'', args:[]};
+  renderServers();
+});
+
+// ---- Roots ----
+function renderRoots() {
+  const tb = document.getElementById('roots'); tb.innerHTML = '';
+  doc.roots.forEach((r, idx) => {
+    const tr = document.createElement('tr');
+    const input = textCell(r, v => doc.roots[idx] = v, '/abs/path');
+    const pathTd = document.createElement('td'); pathTd.className = 'path-row';
+    pathTd.appendChild(input);
+    const browse = document.createElement('button');
+    browse.className = 'btn small browse-btn'; browse.textContent = '📁'; browse.title = 'Browse…';
+    browse.addEventListener('click', () => openPicker(doc.roots[idx], p => { doc.roots[idx] = p; renderRoots(); }));
+    pathTd.appendChild(browse);
+    tr.appendChild(pathTd);
+    const delTd = document.createElement('td');
+    delTd.appendChild(delBtn(() => { doc.roots.splice(idx,1); renderRoots(); }));
+    tr.appendChild(delTd);
+    tb.appendChild(tr);
+  });
+}
+document.getElementById('add-root').addEventListener('click', () => {
+  openPicker('', path => { if (!doc.roots.includes(path)) doc.roots.push(path); renderRoots(); });
+});
+
+// ---- Remote aliases ----
+function renderAliases() {
+  const tb = document.getElementById('aliases'); tb.innerHTML = '';
+  Object.keys(doc.remote_aliases).sort().forEach(k => {
+    const tr = document.createElement('tr');
+    tr.appendChild(td(textCell(k, v => renameKey(doc.remote_aliases, k, v, () => renderAliases()))));
+    tr.appendChild(td(textCell(doc.remote_aliases[k], v => doc.remote_aliases[k] = v)));
+    const delTd = document.createElement('td');
+    delTd.appendChild(delBtn(() => { delete doc.remote_aliases[k]; renderAliases(); }));
+    tr.appendChild(delTd);
+    tb.appendChild(tr);
+  });
+}
+document.getElementById('add-alias').addEventListener('click', () => {
+  let n = 'alias', i = 1; while (doc.remote_aliases[n]) n = 'alias' + (++i);
+  doc.remote_aliases[n] = ''; renderAliases();
+});
+
+// ---- shared helpers ----
+function setOrDelete(obj, key, v) { if (v) obj[key] = v; else delete obj[key]; }
+function renameKey(obj, oldKey, newKey, after) {
+  if (!newKey || newKey === oldKey || obj[newKey] !== undefined) { after(); return; }
+  obj[newKey] = obj[oldKey]; delete obj[oldKey]; after();
+}
+
+// ---- Grants (projects / folders) ----
+function renderGrants(section) {
+  const host = document.getElementById(section);
+  host.innerHTML = '';
+  const serverNames = Object.keys(doc.servers).sort();
+  const secretNames = Object.keys(doc.secrets).sort();
+  Object.keys(doc[section]).sort().forEach(key => {
+    const grants = doc[section][key];
+    const card = document.createElement('div'); card.className = 'grant-card';
+    const head = document.createElement('div'); head.className = 'key';
+    const keyInput = textCell(key, v => renameKey(doc[section], key, v, () => renderGrants(section)),
+      section === 'projects' ? 'host/org/repo' : '/abs/exact/folder');
+    head.appendChild(keyInput);
+    if (section === 'folders') {
+      const browse = document.createElement('button');
+      browse.className = 'btn small browse-btn'; browse.textContent = '📁'; browse.title = 'Browse…';
+      browse.addEventListener('click', () => openPicker(key, p => renameKey(doc.folders, key, p, () => renderGrants('folders'))));
+      head.appendChild(browse);
+    }
+    const delKey = delBtn(() => { delete doc[section][key]; renderGrants(section); });
+    head.appendChild(delKey);
+    card.appendChild(head);
+
+    const sub = document.createElement('div'); sub.className = 'sub';
+    grants.forEach((g, gi) => sub.appendChild(renderGrantRow(section, key, grants, g, gi, serverNames, secretNames)));
+    card.appendChild(sub);
+
+    const addGrant = document.createElement('button');
+    addGrant.className = 'btn small row-add'; addGrant.textContent = '+ grant (server)';
+    addGrant.addEventListener('click', () => { grants.push({server: serverNames[0] || '', env: {}}); renderGrants(section); });
+    card.appendChild(addGrant);
+    host.appendChild(card);
+  });
+}
+
+function renderGrantRow(section, key, grants, g, gi, serverNames, secretNames) {
+  const row = document.createElement('div'); row.className = 'grant-row';
+  const headRow = document.createElement('div'); headRow.className = 'grant-row-head';
+  headRow.appendChild(selectCell(g.server, serverNames.length ? serverNames : [g.server || ''], v => g.server = v));
+  headRow.appendChild(textCell(g.note, v => setOrDelete(g, 'note', v), 'note (optional)'));
+  headRow.appendChild(delBtn(() => { grants.splice(gi,1); renderGrants(section); }));
+  row.appendChild(headRow);
+
+  g.env = g.env || {};
+  const envHost = document.createElement('div'); envHost.style.marginTop = '6px';
+  Object.keys(g.env).sort().forEach(v => {
+    const er = document.createElement('div'); er.className = 'env-row';
+    er.appendChild(textCell(v, nv => renameKey(g.env, v, nv, () => renderGrants(section)), 'ENV_VAR'));
+    er.appendChild(selectCell(g.env[v], secretNames.length ? secretNames : [g.env[v] || ''], nv => g.env[v] = nv));
+    er.appendChild(delBtn(() => { delete g.env[v]; renderGrants(section); }));
+    envHost.appendChild(er);
+  });
+  row.appendChild(envHost);
+
+  const addEnv = document.createElement('button');
+  addEnv.className = 'btn small'; addEnv.textContent = '+ env var';
+  addEnv.addEventListener('click', () => {
+    let n = 'ENV', i = 1; while (g.env[n]) n = 'ENV' + (++i);
+    g.env[n] = secretNames[0] || ''; renderGrants(section);
+  });
+  row.appendChild(addEnv);
+  return row;
+}
+
+document.getElementById('add-project').addEventListener('click', () => {
+  const k = prompt('Project key (host/org/repo, lowercase, no .git):'); if (!k) return;
+  if (doc.projects[k]) { renderGrants('projects'); return; }
+  doc.projects[k] = []; renderGrants('projects');
+});
+document.getElementById('add-folder').addEventListener('click', () => {
+  openPicker('', path => {
+    if (doc.folders[path]) { renderGrants('folders'); return; }
+    doc.folders[path] = []; renderGrants('folders');
+  });
+});
+
+// ---- Tabs ----
+document.querySelectorAll('nav.tabs button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    if (activeTab === 'raw' && btn.dataset.tab !== 'raw') { if (!applyRawToDoc()) return; renderAll(); }
+    activeTab = btn.dataset.tab;
+    document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('active', b === btn));
+    document.querySelectorAll('section.tab').forEach(s => s.classList.toggle('active', s.dataset.tab === activeTab));
+    if (activeTab === 'raw') renderRaw();
+  });
+});
+
+// ---- Save flow ----
+const dialog = document.getElementById('confirm');
+document.getElementById('reload-btn').addEventListener('click', load);
+document.getElementById('save-btn').addEventListener('click', () => {
+  if (activeTab === 'raw' && !applyRawToDoc()) return;
+  const text = JSON.stringify(doc, null, 2);
+  api('/api/preview', {method:'POST', body: text}).then(resp => {
+    if (!resp.valid) {
+      banner('err', 'policy check failed; nothing was written:\n' + resp.error);
+      return;
+    }
+    showConfirm(resp, text);
+  }).catch(e => banner('err', 'Preview failed: ' + e.message));
+});
+
+function showConfirm(resp, text) {
+  const body = document.getElementById('confirm-body');
+  let html = '<h3>Save this policy?</h3>';
+  if (resp.compared_to_nothing) html += '<p class="hint">No existing valid policy to compare against — everything below is shown as new.</p>';
+  if (resp.widened && resp.widened.length) {
+    html += '<p><strong>Widening</strong> (needs your approval at the unlock terminal on <code>lockbox reload</code>):</p><ul>' +
+      resp.widened.map(w => '<li class="w">' + escapeHTML(w) + '</li>').join('') + '</ul>';
+  }
+  if (resp.narrowed && resp.narrowed.length) {
+    html += '<p>Narrowing (applies immediately):</p><ul>' + resp.narrowed.map(n => '<li class="n">' + escapeHTML(n) + '</li>').join('') + '</ul>';
+  }
+  if (!(resp.widened||[]).length && !(resp.narrowed||[]).length) html += '<p class="hint">No capability changes (notes/formatting only).</p>';
+  body.innerHTML = html;
+  dialog.showModal();
+  document.getElementById('confirm-ok').onclick = () => {
+    dialog.close();
+    api('/api/save', {method:'POST', body: text}).then(sresp => {
+      if (!sresp.ok) { banner('err', 'Save failed:\n' + sresp.error); return; }
+      banner('ok', 'Saved (policy ' + sresp.hash + (sresp.backup ? ', previous file kept at ' + sresp.backup : '') +
+        ').\nRun `lockbox reload` to apply it. A widening change still waits for your approval on the unlock terminal.');
+      load();
+    }).catch(e => banner('err', 'Save failed: ' + e.message));
+  };
+  document.getElementById('confirm-cancel').onclick = () => dialog.close();
+}
+
+load();
+loadGuard();
+</script>
+</body>
+</html>

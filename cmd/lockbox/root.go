@@ -40,7 +40,7 @@ lockbox's own loader, never by the settings library.`,
 	root.PersistentFlags().String("config", "", "settings file (default ~/.config/lockbox/config.{json,yaml,toml})")
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return usageError{err.Error()} })
 	root.AddCommand(newUnlockCmd(), newLockCmd(), newReloadCmd(), newRunCmd(), newExplainCmd(),
-		newLogCmd(), newEnvCmd(), newPolicyCmd())
+		newLogCmd(), newEnvCmd(), newPolicyCmd(), newUICmd())
 	return root
 }
 
