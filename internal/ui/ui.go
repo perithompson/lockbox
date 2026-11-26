@@ -65,6 +65,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/policy", s.handleGetPolicy)
 	mux.HandleFunc("/api/preview", s.handlePreview)
 	mux.HandleFunc("/api/save", s.handleSave)
+	mux.HandleFunc("/api/guard", s.handleGuard)
+	mux.HandleFunc("/api/browse", s.handleBrowse)
 	return s.requireToken(mux)
 }
 
