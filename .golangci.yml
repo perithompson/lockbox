@@ -1,0 +1,10 @@
+# golangci-lint v2 config. Intentionally minimal: the "standard" set only
+# (errcheck, gosimple, govet, ineffassign, staticcheck, unused) — no gosec or
+# other opinionated linters, which would flag the deliberate, already-reviewed
+# patterns in internal/ and providers/ (resolved-path exec.Command, taken
+# file paths, etc.) as new findings rather than ones already weighed in an
+# ADR. CI only gates new issues on the diff (--new-from-rev); this file does
+# not change that.
+version: "2"
+linters:
+  default: standard

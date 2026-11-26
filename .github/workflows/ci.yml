@@ -60,3 +60,63 @@ jobs:
       # A pinned version, not @latest: the tool that judges the code is itself pinned.
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
+  lint:
+    name: golangci-lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # need origin/main for --new-from-rev below
+      # golangci-lint v2.15.0 needs a newer Go than this module's go.mod to run
+      # (same reason the govulncheck job above pins a newer toolchain).
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+          cache: true
+      # A pinned version, like govulncheck above: the tool that judges the code
+      # is itself pinned. Only issues introduced since main are reported
+      # (--new-from-rev): see .golangci.yml for why the linter set itself is
+      # minimal, and docs/adr/ for the reviewed exec/path patterns this must
+      # not newly flag against.
+      - name: golangci-lint
+        run: |
+          go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 \
+            run --new-from-rev=origin/main ./...
+
+  adr-nudge:
+    name: ADR reminder (non-blocking)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # A reminder, not a gate: whether a change is the "hard-to-reverse,
+      # surprising decision" AGENTS.md wants an ADR for is a judgement call
+      # (see PR #3's review), not something a path match can decide. This
+      # step never fails the job; it only leaves a comment to prompt that
+      # judgement when internal/ or providers/ changed with no new ADR file.
+      - name: Check for a new ADR alongside a sensitive-path change
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          changed=$(git diff --name-only --diff-filter=ACMR "$BASE" "$HEAD" || true)
+          sensitive=$(echo "$changed" | grep -E '^(internal/|providers/)' || true)
+          new_adr=$(echo "$changed" | grep -E '^docs/adr/.+\.md$' || true)
+          if [ -n "$sensitive" ] && [ -z "$new_adr" ]; then
+            body='This PR changes `internal/` or `providers/` but adds no new file under `docs/adr/`. If this is a hard-to-reverse or surprising decision (AGENTS.md, "Working here"), consider adding one before merging — otherwise, ignore this.'
+            gh pr comment "$PR" --body "$body" --edit-last --create-if-none \
+              || gh pr comment "$PR" --body "$body" \
+              || true
+          fi
